@@ -630,7 +630,10 @@
                 BlueprintAttribute(.NSWindow.Flags.viewsNeedDisplay, AttributeInfo(className: "NSWindow", fullTitle: "ViewsNeedDisplay", getterString: "viewsNeedDisplay", setterString: "setViewsNeedDisplay:", patch: true, revision: 1)),
                 BlueprintAttribute(.NSWindow.Flags.preservesContentDuringLiveResize, AttributeInfo(className: "NSWindow", fullTitle: "PreservesContentDuringLiveResize", getterString: "preservesContentDuringLiveResize", setterString: "setPreservesContentDuringLiveResize:", patch: true, revision: 1)),
                 BlueprintAttribute(.NSWindow.Flags.releasedWhenClosed, AttributeInfo(className: "NSWindow", fullTitle: "ReleasedWhenClosed", getterString: "isReleasedWhenClosed", setterString: "setReleasedWhenClosed:", patch: true, revision: 1)),
-                BlueprintAttribute(.NSWindow.Flags.zoomed, AttributeInfo(className: "NSWindow", fullTitle: "Zoomed", getterString: "isZoomed", setterString: "", revision: 1)),
+                // No isZoomed: it works out the standard frame by asking the
+                // window's delegate (windowWillUseStandardFrame:defaultFrame:,
+                // else windowWillResize:toSize:), running the app's code at
+                // every refresh.
                 BlueprintAttribute(.NSWindow.Flags.miniaturized, AttributeInfo(className: "NSWindow", fullTitle: "Miniaturized", getterString: "isMiniaturized", setterString: "", revision: 1)),
                 BlueprintAttribute(.NSWindow.Flags.canHide, AttributeInfo(className: "NSWindow", fullTitle: "CanHide", getterString: "canHide", setterString: "setCanHide:", patch: true, revision: 1)),
                 BlueprintAttribute(.NSWindow.Flags.documentEdited, AttributeInfo(className: "NSWindow", fullTitle: "DocumentEdited", getterString: "isDocumentEdited", setterString: "setDocumentEdited:", patch: true, revision: 1)),
@@ -1181,9 +1184,9 @@
             BlueprintSection(.NSCell.image, title: "Image", on: .all, attributes: [
                 BlueprintAttribute(.NSCell.Image.image, AttributeInfo(className: "NSCell", fullTitle: "Image", getterString: "image", setterString: "", hideIfNil: true, revision: 1, presentation: .summary(.image))),
             ]),
-            BlueprintSection(.NSCell.cellSize, title: "CellSize", on: .all, attributes: [
-                BlueprintAttribute(.NSCell.CellSize.cellSize, AttributeInfo(className: "NSCell", fullTitle: "CellSize", getterString: "cellSize", setterString: "", revision: 1)),
-            ]),
+            // No cellSize: it is the cell's sizeThatFits, worked out by
+            // -cellSizeForBounds:, and a menu item cell (a pop-up button's
+            // among them) runs calcSize there, sizing the app's cell early.
             BlueprintSection(.NSCell.mouseDownFlags, title: "MouseDownFlags", on: .all, attributes: [
                 BlueprintAttribute(.NSCell.MouseDownFlags.mouseDownFlags, AttributeInfo(className: "NSCell", fullTitle: "MouseDownFlags", getterString: "mouseDownFlags", setterString: "", revision: 1)),
             ]),

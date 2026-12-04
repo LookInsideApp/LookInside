@@ -693,7 +693,8 @@
             public static let doubleValue: AttributesSection.Identifier = "NSCell_DoubleValue"
             public static let integerValue: AttributesSection.Identifier = "NSCell_IntegerValue"
             public static let image: AttributesSection.Identifier = "NSCell_Image"
-            public static let cellSize: AttributesSection.Identifier = "NSCell_CellSize"
+            // Retired 2026-12-04: -cellSize sizes a menu item cell (calcSize).
+            // public static let cellSize: AttributesSection.Identifier = "NSCell_CellSize"
             public static let mouseDownFlags: AttributesSection.Identifier = "NSCell_MouseDownFlags"
             public static let menu: AttributesSection.Identifier = "NSCell_Menu"
             public static let baseWritingDirection: AttributesSection.Identifier = "NSCell_BaseWritingDirection"
@@ -2610,7 +2611,8 @@
                 public static let viewsNeedDisplay: InspectedAttribute.Identifier = "NSWindow_Flags_ViewsNeedDisplay"
                 public static let preservesContentDuringLiveResize: InspectedAttribute.Identifier = "NSWindow_Flags_PreservesContentDuringLiveResize"
                 public static let releasedWhenClosed: InspectedAttribute.Identifier = "NSWindow_Flags_ReleasedWhenClosed"
-                public static let zoomed: InspectedAttribute.Identifier = "NSWindow_Flags_Zoomed"
+                // Retired 2026-12-04: -isZoomed asks the window's delegate.
+                // public static let zoomed: InspectedAttribute.Identifier = "NSWindow_Flags_Zoomed"
                 public static let miniaturized: InspectedAttribute.Identifier = "NSWindow_Flags_Miniaturized"
                 public static let canHide: InspectedAttribute.Identifier = "NSWindow_Flags_CanHide"
                 public static let documentEdited: InspectedAttribute.Identifier = "NSWindow_Flags_DocumentEdited"
@@ -3432,9 +3434,10 @@
                 public static let image: InspectedAttribute.Identifier = "NSCell_Image_Image"
             }
 
-            public enum CellSize {
-                public static let cellSize: InspectedAttribute.Identifier = "NSCell_CellSize_CellSize"
-            }
+            // Retired 2026-12-04 with its section:
+            // public enum CellSize {
+            //     public static let cellSize: InspectedAttribute.Identifier = "NSCell_CellSize_CellSize"
+            // }
 
             public enum MouseDownFlags {
                 public static let mouseDownFlags: InspectedAttribute.Identifier = "NSCell_MouseDownFlags_MouseDownFlags"

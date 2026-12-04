@@ -9,6 +9,7 @@
 
 #import "LookinRuntimeShim.h"
 #import <TargetConditionals.h>
+#import <dlfcn.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
@@ -348,6 +349,69 @@ SEL LookinReadSelectorIvar(id object, const char *ivarName) {
     }
     void *raw = *(void **)((uint8_t *)(__bridge void *)object + ivar_getOffset(ivar));
     return (SEL)LookinStripProcessIndependentDataPointer(raw);
+}
+
+#pragma mark - Swift reflection
+
+// The Swift runtime's field reflection, the entry points stdlib's
+// `_forEachField` uses (ReflectionMirror.cpp). They take type metadata, never
+// a value, so nothing is loaded. A Swift class's metadata is its class
+// object; a pure Objective-C class passed as metadata reflects as having no
+// fields. `swift_reflectionMirror_recursiveChildMetadata` fills a
+// `_FieldReflectionMetadata` (SwiftShims/Reflection.h), laid out below.
+typedef struct {
+    const char *name;
+    void (*freeFunction)(const char *);
+    bool isStrong;
+    bool isVar;
+} LookinShimFieldReflectionMetadata;
+
+typedef intptr_t __attribute__((swiftcall)) (*LookinShimRecursiveFieldCount)(const void *type);
+typedef const void * __attribute__((swiftcall)) (*LookinShimRecursiveFieldMetadata)(const void *type, intptr_t index, LookinShimFieldReflectionMetadata *field);
+typedef intptr_t __attribute__((swiftcall)) (*LookinShimRecursiveFieldOffset)(const void *type, intptr_t index);
+
+static LookinShimRecursiveFieldCount recursiveFieldCount;
+static LookinShimRecursiveFieldMetadata recursiveFieldMetadata;
+static LookinShimRecursiveFieldOffset recursiveFieldOffset;
+
+/// Looks the three entry points up once; NO before Swift 5.2.
+static BOOL LookinShimSwiftReflectionIsAvailable(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Called through C function pointers because dlsym signs the
+        // address as one on arm64e.
+        LookinShimRecursiveFieldCount count = (LookinShimRecursiveFieldCount)dlsym(RTLD_DEFAULT, "swift_reflectionMirror_recursiveCount");
+        LookinShimRecursiveFieldMetadata metadata = (LookinShimRecursiveFieldMetadata)dlsym(RTLD_DEFAULT, "swift_reflectionMirror_recursiveChildMetadata");
+        LookinShimRecursiveFieldOffset offset = (LookinShimRecursiveFieldOffset)dlsym(RTLD_DEFAULT, "swift_reflectionMirror_recursiveChildOffset");
+        if (count && metadata && offset) {
+            recursiveFieldCount = count;
+            recursiveFieldMetadata = metadata;
+            recursiveFieldOffset = offset;
+        }
+    });
+    return recursiveFieldCount != NULL;
+}
+
+NSInteger LookinEnumerateDeclaredSwiftFields(Class swiftClass, NS_NOESCAPE void (^body)(NSString *name, NSInteger offset, const void *fieldType, BOOL isStrong)) {
+    if (!swiftClass || !LookinShimSwiftReflectionIsAvailable()) {
+        return -1;
+    }
+    const void *classMetadata = (__bridge const void *)swiftClass;
+    intptr_t fieldCount = recursiveFieldCount(classMetadata);
+    // The recursive indexes run through the superclasses' fields first.
+    Class superclass = class_getSuperclass(swiftClass);
+    intptr_t firstDeclaredIndex = superclass ? recursiveFieldCount((__bridge const void *)superclass) : 0;
+    for (intptr_t index = firstDeclaredIndex; index < fieldCount; index++) {
+        LookinShimFieldReflectionMetadata field = {NULL, NULL, false, false};
+        const void *fieldType = recursiveFieldMetadata(classMetadata, index, &field);
+        intptr_t fieldOffset = recursiveFieldOffset(classMetadata, index);
+        NSString *name = field.name ? @(field.name) : @"";
+        if (field.freeFunction && field.name) {
+            field.freeFunction(field.name);
+        }
+        body(name, fieldOffset, fieldType, field.isStrong);
+    }
+    return fieldCount;
 }
 
 #endif /* SHOULD_COMPILE_LOOKIN_SERVER */
