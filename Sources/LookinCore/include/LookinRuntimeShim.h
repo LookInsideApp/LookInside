@@ -114,6 +114,24 @@ FOUNDATION_EXPORT const void *_Nullable LookinStripProcessIndependentDataPointer
 /// faults in NSStringFromSelector). NULL when the class has no such ivar.
 FOUNDATION_EXPORT SEL _Nullable LookinReadSelectorIvar(id object, const char *ivarName) NS_SWIFT_NAME(selectorInstanceVariable(of:named:));
 
+#pragma mark - Swift reflection
+
+/// Calls `body` for every stored property `swiftClass` declares itself (not
+/// its superclasses'), in declaration order, without loading any value: the
+/// property's name, its byte offset in an instance, its type metadata (a
+/// Swift `Any.Type`) and whether it holds a strong reference (NO for weak,
+/// unowned and unowned(unsafe)). Mirror loads every value, and loading an
+/// unowned reference whose object is gone ends the process.
+///
+/// Returns the number of stored properties `swiftClass` and its Swift
+/// superclasses declare: 0 for a pure Objective-C class (nothing above it
+/// declares any either), -1 without calling `body` when this Swift runtime
+/// lacks the reflection entry points (they arrived with Swift 5.2; the
+/// Server runs on older systems too, so they are looked up, not linked).
+/// `swiftClass` must not be a class the runtime made at run time over a
+/// Swift class (a KVO subclass); `type(of:)` looks through those.
+FOUNDATION_EXPORT NSInteger LookinEnumerateDeclaredSwiftFields(Class swiftClass, NS_NOESCAPE void (^body)(NSString *name, NSInteger offset, const void *fieldType, BOOL isStrong)) NS_SWIFT_NAME(enumerateDeclaredSwiftFields(of:_:));
+
 NS_ASSUME_NONNULL_END
 
 #endif /* SHOULD_COMPILE_LOOKIN_SERVER */
