@@ -147,6 +147,72 @@ extension HostAppTests {
             #expect(session.items.allSatisfy { $0.hasBlueprintAttributes })
         }
 
+        /// Stands in for the window: records what it is asked about an
+        /// incomplete tree and answers as told.
+        private final class IncompleteTreeDelegate: StaticAsyncUpdateManagerDelegate {
+            var proceeds = false
+            var askedMissingNodeCounts: [Int] = []
+
+            func detailUpdateTasksTotalCount(_: UInt, finishedCount _: UInt) {}
+
+            func detailUpdateReceivedError(_: Error) {}
+
+            func detailUpdateCannotCompleteWholeTree(missingNodeCount: Int, proceed: @escaping @MainActor () -> Void) {
+                askedMissingNodeCounts.append(missingNodeCount)
+                if proceeds {
+                    MainActor.assumeIsolated {
+                        proceed()
+                    }
+                }
+            }
+        }
+
+        /// With the app gone the tree cannot be completed, and the rows that
+        /// were only displayed hold their extension groups alone: a file
+        /// written now would miss most of the attributes, so it is not
+        /// written without asking.
+        @Test func wholeTreeFetchWithoutTheAppAsksBeforeWritingAnIncompleteFile() async {
+            let server = FakeServer()
+            Self.answeringDetails(on: server, knowsOmittingBlueprint: true)
+            let session = await Self.loadedSession(on: server)
+            let delegate = IncompleteTreeDelegate()
+            session.manager.delegate = delegate
+            session.channel.close()
+            #expect(await waitUntil { !session.channel.isConnected })
+
+            var isFinished = false
+            session.manager.fetchWholeTree { isFinished = true }
+            try? await Task.sleep(for: .milliseconds(300))
+            #expect(!isFinished)
+            #expect(delegate.askedMissingNodeCounts.count == 1)
+            // The three rows that were only displayed miss their blueprint groups.
+            #expect((delegate.askedMissingNodeCounts.first ?? 0) >= 3)
+
+            delegate.proceeds = true
+            session.manager.fetchWholeTree { isFinished = true }
+            #expect(await waitUntil { isFinished })
+            #expect(delegate.askedMissingNodeCounts.count == 2)
+        }
+
+        /// A tree fetched whole before the app went away writes at once.
+        @Test func wholeTreeFetchWithoutTheAppWritesACompleteTreeUnasked() async {
+            let server = FakeServer()
+            Self.answeringDetails(on: server, knowsOmittingBlueprint: true)
+            let session = await Self.loadedSession(on: server)
+            let delegate = IncompleteTreeDelegate()
+            session.manager.delegate = delegate
+            var isFinished = false
+            session.manager.fetchWholeTree { isFinished = true }
+            #expect(await waitUntil(timeout: .seconds(10)) { isFinished })
+
+            session.channel.close()
+            #expect(await waitUntil { !session.channel.isConnected })
+            isFinished = false
+            session.manager.fetchWholeTree { isFinished = true }
+            #expect(await waitUntil { isFinished })
+            #expect(delegate.askedMissingNodeCounts.isEmpty)
+        }
+
         @Test func fullGroupsFromAnOlderServerAreNotFetchedAgainOnSelection() async throws {
             let server = FakeServer()
             Self.answeringDetails(on: server, knowsOmittingBlueprint: false)

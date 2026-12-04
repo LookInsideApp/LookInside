@@ -798,6 +798,26 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
         alertError(error, in: window)
     }
 
+    /// Asks before a Save As, an export or a reader window writes a tree the
+    /// app can no longer complete.
+    func detailUpdateCannotCompleteWholeTree(missingNodeCount: Int, proceed: @escaping @MainActor () -> Void) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = NSLocalizedString("The file will be missing details", comment: "")
+        let appName = inspectableApp?.appInfo?.appName ?? hierarchyDataSource.rawHierarchyInfo?.appInfo?.appName
+        let informativeFormat = NSLocalizedString("%@ is no longer connected, so the attributes and images %ld layers are still missing can no longer be fetched. The file will not have them.", comment: "")
+        alert.informativeText = String(format: informativeFormat, appName ?? NSLocalizedString("The app", comment: ""), missingNodeCount)
+        alert.addButton(withTitle: NSLocalizedString("Continue", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            MainActor.assumeIsolated {
+                proceed()
+            }
+        }
+    }
+
     // MARK: - Hierarchy reloads
 
     /// Binds `app` to this window and loads `info`. Every same-window
