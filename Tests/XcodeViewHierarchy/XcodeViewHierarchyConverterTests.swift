@@ -289,7 +289,9 @@ struct XcodeViewHierarchyConverterTests {
         expectAttribute(InspectedAttribute.Identifier.NSButton.Bordered.bordered, of: button, type: .bool, equals: NSNumber(value: true))
         expectAttribute(InspectedAttribute.Identifier.NSButton.Title.title, of: button, type: .nsString, equals: "OK" as NSString)
         expectAttribute(InspectedAttribute.Identifier.NSControl.Font.name, of: button, type: .nsString, equals: ".SFNS-Regular" as NSString)
-        expectAttribute(InspectedAttribute.Identifier.NSControl.Alignment.alignment, of: button, type: .enumLong, equals: NSNumber(value: 2))
+        // Captured as 2: right, for an app on Apple silicon (center 1, right 2,
+        // as on iOS). The card's "NSTextAlignment_AppKit" list names right 1.
+        expectAttribute(InspectedAttribute.Identifier.NSControl.Alignment.alignment, of: button, type: .enumLong, equals: NSNumber(value: 1))
 
         let textField = item(withObjectIdentifier: 0x12, in: file)
         expectAttribute(InspectedAttribute.Identifier.NSTextField.Placeholder.placeholder, of: textField, type: .nsString, equals: "Search" as NSString)
