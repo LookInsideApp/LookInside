@@ -17,6 +17,12 @@ protocol StaticAsyncUpdateManagerDelegate: AnyObject {
     func detailUpdateTasksTotalCount(_ totalCount: UInt, finishedCount: UInt)
 
     func detailUpdateReceivedError(_ error: Error)
+
+    /// `fetchWholeTree(then:)` found the app gone while `missingNodeCount`
+    /// nodes still miss attributes or images a file would hold. Call
+    /// `proceed` to write the file without them; not calling it drops the
+    /// write.
+    func detailUpdateCannotCompleteWholeTree(missingNodeCount: Int, proceed: @escaping @MainActor () -> Void)
 }
 
 /// Progress of `updateAfterModifyingDisplayItem(_:)`.
@@ -216,9 +222,18 @@ final class StaticAsyncUpdateManager: NSObject {
     /// a hierarchy reload meanwhile carries it over to the new tree.
     /// `completion` runs on a later main-queue turn: once the fetch ends,
     /// whether it finished, was stopped or failed (the file then has what
-    /// arrived), or right away when no app is connected.
+    /// arrived), or right away when no app is connected and nothing is
+    /// missing. With the app gone and nodes still missing details — since
+    /// a refresh fetches the blueprint groups of the selected node alone,
+    /// that is most of them — the delegate is asked first and `completion`
+    /// runs only if it proceeds; without a delegate it runs.
     func fetchWholeTree(then completion: @escaping @MainActor () -> Void) {
         guard inspectableApp?.channel?.isConnected == true, dataSource != nil else {
+            let missingNodeCount = dataSource == nil ? 0 : Set(makeTasks(for: .wholeTree).map(\.oid)).count
+            if missingNodeCount > 0, let delegate {
+                delegate.detailUpdateCannotCompleteWholeTree(missingNodeCount: missingNodeCount, proceed: completion)
+                return
+            }
             DispatchQueue.main.async {
                 completion()
             }
