@@ -258,8 +258,8 @@ enum XcodeViewHierarchyAttributes {
             return makingAttribute(identifier, attrType, nil)
         }
 
-        let isEnumeration = DashboardBlueprint.enumListName(of: identifier) != nil
-        guard let converted = makingValue(property.value, kind: specification.kind, isEnumeration: isEnumeration)
+        let enumListName = DashboardBlueprint.enumListName(of: identifier)
+        guard let converted = makingValue(property.value, kind: specification.kind, enumListName: enumListName)
         else { return nil }
         return makingAttribute(identifier, converted.attrType, converted.value)
     }
@@ -311,12 +311,19 @@ enum XcodeViewHierarchyAttributes {
 
     // MARK: - Values
 
+    /// The value NSTextAlignment's center had in the captured app. A capture
+    /// does not say which ABI the app ran with; it is taken for Apple silicon
+    /// (center 1, as on iOS), where Xcode 27 runs and almost every app
+    /// captured now ran. An Intel or Rosetta app's capture shows its AppKit
+    /// center and right alignments swapped.
+    private static let capturedAppCenterValue = 1
+
     /// The attribute value a decoded capture value becomes, typed the way the
     /// card for that kind reads it (`InspectedAttribute.ValueType`, LookinCoreTypes.swift).
     private static func makingValue(
         _ value: XcodeViewHierarchyValue,
         kind: Specification.Kind,
-        isEnumeration: Bool
+        enumListName: String?
     ) -> (attrType: InspectedAttribute.ValueType, value: Any)? {
         switch kind {
         case .bool:
@@ -325,7 +332,13 @@ enum XcodeViewHierarchyAttributes {
 
         case .integer:
             guard let integerValue = integerValue(of: value) else { return nil }
-            return (isEnumeration ? .enumLong : .long, NSNumber(value: integerValue))
+            guard enumListName != nil else {
+                return (.long, NSNumber(value: integerValue))
+            }
+            // An alignment is turned into the value of the table the card
+            // names (TextAlignmentValues.swift).
+            let tableValue = TextAlignmentValues.converting(Int(integerValue), enumListName: enumListName, processCenterValue: capturedAppCenterValue)
+            return (.enumLong, NSNumber(value: Int64(tableValue)))
 
         case .number:
             guard let doubleValue = value.doubleValue else { return nil }
