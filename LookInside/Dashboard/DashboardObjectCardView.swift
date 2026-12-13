@@ -3,7 +3,7 @@
 //  LookInside
 //
 //  The first card of the floating inspector: who the selected object is
-//  (its image, class, kind and address), a few numbers about it and quick
+//  (its class, kind and address), a few numbers about it and quick
 //  actions. Its class chains and the references to it have cards of their
 //  own, where long names have room to wrap.
 //
@@ -13,7 +13,6 @@ import AppKit
 @MainActor
 final class DashboardObjectCardView: BaseView {
     private static let padding: CGFloat = 14
-    private static let thumbnailSize: CGFloat = 60
     private static let chipSpacing: CGFloat = 4
     private static let tileSpacing: CGFloat = 6
     private static let minimumTileWidth: CGFloat = 88
@@ -24,7 +23,6 @@ final class DashboardObjectCardView: BaseView {
     private static let compactTitleFont = NSFont.systemFont(ofSize: 15, weight: .bold)
 
     private let backgroundView = FloatingGlassBackgroundView(cornerRadius: 22)
-    private let thumbnailView = NSImageView()
     private let titleLabel = TextLabel()
     private let addressLabel = NSTextField(labelWithString: "")
     private let copyAddressButton = NSButton()
@@ -44,13 +42,6 @@ final class DashboardObjectCardView: BaseView {
         layer?.masksToBounds = false
         addSubview(backgroundView)
 
-        thumbnailView.imageScaling = .scaleProportionallyUpOrDown
-        thumbnailView.wantsLayer = true
-        thumbnailView.layer?.cornerRadius = 10
-        thumbnailView.layer?.cornerCurve = .continuous
-        thumbnailView.layer?.masksToBounds = true
-        thumbnailView.layer?.borderWidth = 1.5
-        addSubview(thumbnailView)
 
         titleLabel.configureForWrapping()
         titleLabel.font = Self.titleFont
@@ -105,14 +96,6 @@ final class DashboardObjectCardView: BaseView {
         fatalError("init(coder:) is not supported")
     }
 
-    override func updateColors() {
-        super.updateColors()
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            thumbnailView.layer?.borderColor = NSColor.controlAccentColor.cgColor
-            thumbnailView.layer?.backgroundColor = FloatingInspectorStyle.tileFillColor.cgColor
-        }
-    }
-
     // MARK: - Rendering
 
     func render(item: DisplayItem?) {
@@ -123,8 +106,6 @@ final class DashboardObjectCardView: BaseView {
         }
         isHidden = false
 
-        thumbnailView.image = item.appropriateScreenshot()
-            ?? NSImage(systemSymbolName: "square.dashed", accessibilityDescription: nil)
         titleLabel.stringValue = item.title()
 
         let object = item.displayingObject()
@@ -249,9 +230,8 @@ final class DashboardObjectCardView: BaseView {
             }
         }
 
-        place(thumbnailView, NSRect(x: padding, y: padding, width: Self.thumbnailSize, height: Self.thumbnailSize))
-        let textX = padding + Self.thumbnailSize + 12
-        let textWidth = max(width - textX - padding, 40)
+        let textX = padding
+        let textWidth = max(contentWidth, 40)
         var textY = padding
         let titleFont = Self.fittingTitleFont(for: titleLabel.stringValue, availableWidth: textWidth)
         if titleLabel.font != titleFont {
@@ -284,7 +264,7 @@ final class DashboardObjectCardView: BaseView {
             textY += addressHeight
         }
 
-        var y = max(padding + Self.thumbnailSize, textY) + 14
+        var y = textY + 14
 
         let spacing = Self.tileSpacing
         let columnCount = max(1, Int((contentWidth + spacing) / (Self.minimumTileWidth + spacing)))

@@ -307,37 +307,6 @@ extension HostAppTests {
             withExtendedLifetime(dataSource) {}
         }
 
-        @Test("the object card's thumbnail follows the node being expanded or collapsed")
-        func objectCardThumbnailFollowsExpansion() async throws {
-            let child = layerItem(oid: 2)
-            child.shouldCaptureImage = true
-            child.groupScreenshot = NSImage(size: NSSize(width: 4, height: 4))
-            let item = layerItem(oid: 1)
-            item.subitems = [child]
-            item.shouldCaptureImage = true
-            item.groupScreenshot = NSImage(size: NSSize(width: 4, height: 4))
-            item.soloScreenshot = NSImage(size: NSSize(width: 4, height: 4))
-            let dataSource = readDataSource([item])
-            let dashboard = DashboardViewController(readDataSource: dataSource)
-            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
-            dataSource.selectedItem = item
-            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
-            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
-            let thumbnail = try #require(firstSubview(of: NSImageView.self, in: objectCard))
-            let screenshotBefore = item.appropriateScreenshot()
-            #expect(thumbnail.image === screenshotBefore)
-
-            if item.isExpanded {
-                dataSource.collapse(item)
-            } else {
-                dataSource.expand(item)
-            }
-            let screenshotAfter = try #require(item.appropriateScreenshot())
-            try #require(screenshotAfter !== screenshotBefore, "expanding switches between the group and the solo screenshot")
-            #expect(await waitUntil { thumbnail.image === screenshotAfter })
-            withExtendedLifetime(dataSource) {}
-        }
-
         @Test("deleting the last character of the attribute search keeps the field's keys")
         func deletingTheLastCharacterKeepsTheSearchFieldFocused() async throws {
             let item = layerItem(oid: 1)
