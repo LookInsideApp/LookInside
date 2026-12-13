@@ -11,6 +11,10 @@ import AppKit
 /// Hosts the 3D preview and turns mouse, trackpad and keyboard input into
 /// rotation, translation, zoom, selection and the context menu.
 final class PreviewController: BaseViewController, NSGestureRecognizerDelegate, NSMenuDelegate, PreviewStageViewDelegate {
+    /// How much of the view's leading side the sidebar covers; the preview
+    /// centres itself in what is left.
+    var leadingCoverWidth: CGFloat = 0
+
     weak var staticViewController: StaticViewController?
 
     /// Set by the owner in a live window; nil when reading a `.lookin` file.
@@ -230,13 +234,19 @@ final class PreviewController: BaseViewController, NSGestureRecognizerDelegate, 
     override func viewDidLayout() {
         super.viewDidLayout()
 
-        // Reach a dashboard's width further left (20 less, since the preview
-        // usually turns right) and a title bar's height further down, so the
-        // preview looks centred.
+        // Centre the preview between the sidebar (when the content runs
+        // under it) and the floating inspector, 20 to the right of the true
+        // centre since the preview usually turns right, and reach a title
+        // bar's height further down. The preview still covers the whole
+        // view, so what is dragged under the sidebar or the inspector shows
+        // through their glass.
         let titleBarHeight = NavigationManager.shared.windowTitleBarHeight
         let layout = StaticLayout(previewView)
-        layout.width(view.frame.width + DashboardViewWidth - DashboardHorInset - 20)
-        layout.right(0)
+        let trailingCover = max(FloatingInspectorPanelLayout.shared.trailingObstructionWidth - DashboardHorInset - 20, 0)
+        let centerX = (leadingCoverWidth + view.frame.width - trailingCover) / 2
+        let halfWidth = max(centerX, view.frame.width - centerX)
+        layout.width(halfWidth * 2)
+        layout.x(centerX - halfWidth)
         layout.height(view.frame.height + titleBarHeight)
         layout.y(0)
 

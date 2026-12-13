@@ -96,7 +96,7 @@ final class DashboardAttributeEnumsView: DashboardAttributeView {
     }
 
     override func dashboardViewControllerDidChange() {
-        backgroundColorName = "DashboardCardValueBGColor"
+        applyDashboardValueStyle()
     }
 
     // MARK: - Menus

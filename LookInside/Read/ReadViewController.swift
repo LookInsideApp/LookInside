@@ -11,17 +11,21 @@ import AppKit
 /// The reader window's content: the hierarchy list on the left; the
 /// preview, the dashboard or the measure panel on the right; and a tip
 /// while the tree is in focus mode.
-final class ReadViewController: BaseViewController, NSSplitViewDelegate {
+final class ReadViewController: BaseViewController, FloatingInspectorToggling {
     let hierarchyDataSource: ReadHierarchyDataSource
 
-    private let splitView = SplitView()
+    /// Holds the split view controller's view and, above it, the tips.
+    private let rootView = BaseView()
+    private let inspectorSplitViewController: InspectorSplitViewController
     private let hierarchyController: ReadHierarchyController
     private let splitRightView = BaseView()
     private let previewController: PreviewController
     private let dashboardController: DashboardViewController
     private let measureController: MeasureController
     private let focusTipView = YellowTipsView()
+    private let inspectorResizeHandleView = FloatingInspectorResizeHandleView()
     private var stateObservation: NSKeyValueObservation?
+    private var panelLayoutObserver: NSObjectProtocol?
 
     init(file: HierarchyFile, preferenceManager manager: PreferenceManager) {
         let dataSource = ReadHierarchyDataSource(file: file, preferenceManager: manager)
@@ -30,17 +34,24 @@ final class ReadViewController: BaseViewController, NSSplitViewDelegate {
         previewController = PreviewController(dataSource: dataSource)
         dashboardController = DashboardViewController(readDataSource: dataSource)
         measureController = MeasureController(dataSource: dataSource)
+        inspectorSplitViewController = InspectorSplitViewController(hierarchyController: hierarchyController, contentView: splitRightView)
         super.init(containerView: nil)
 
-        addChild(hierarchyController)
-        splitView.addArrangedSubview(hierarchyController.view)
-        splitView.addArrangedSubview(splitRightView)
+        addChild(inspectorSplitViewController)
+        inspectorSplitViewController.view.frame = rootView.bounds
+        inspectorSplitViewController.view.autoresizingMask = [.width, .height]
+        rootView.addSubview(inspectorSplitViewController.view)
+        inspectorSplitViewController.sidebarWidthDidChange = { [weak self] in
+            self?.view.needsLayout = true
+        }
 
         splitRightView.addSubview(previewController.view)
         addChild(previewController)
 
         splitRightView.addSubview(dashboardController.view)
         addChild(dashboardController)
+
+        splitRightView.addSubview(inspectorResizeHandleView)
 
         measureController.view.isHidden = true
         splitRightView.addSubview(measureController.view)
@@ -56,6 +67,21 @@ final class ReadViewController: BaseViewController, NSSplitViewDelegate {
 
         manager.measureState.subscribe(self, action: #selector(handleMeasureStateChange(_:)), relatedObject: nil)
 
+        inspectorResizeHandleView.onDrag = { [weak self] widthChange in
+            guard let self else { return }
+            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitRightView.bounds.width)
+        }
+        panelLayoutObserver = NotificationCenter.default.addObserver(
+            forName: FloatingInspectorPanelLayout.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.view.needsLayout = true
+                self?.previewController.view.needsLayout = true
+            }
+        }
+
         stateObservation = dataSource.observe(\.state, options: [.initial, .new]) { [weak self] dataSource, _ in
             MainActor.assumeIsolated {
                 self?.updateFocusTip(isFocus: dataSource.state == .focus)
@@ -69,26 +95,32 @@ final class ReadViewController: BaseViewController, NSSplitViewDelegate {
     }
 
     override func makeContainerView() -> NSView {
-        splitView.didFinishFirstLayout = { view in
-            view.setPosition(350, ofDividerAt: 0)
-        }
-        splitView.arrangesAllSubviews = false
-        splitView.isVertical = true
-        splitView.dividerStyle = .thin
-        splitView.delegate = self
-        return splitView
+        rootView
     }
 
     override func viewDidLayout() {
         super.viewDidLayout()
         ViewFrameLayout(previewController.view).fullFrame()
-        ViewFrameLayout(dashboardController.view).width(DashboardViewWidth).right(0).fullHeight()
+        let sidebarCoverWidth = inspectorSplitViewController.sidebarCoverWidth
+        if abs(previewController.leadingCoverWidth - sidebarCoverWidth) > 0.5 {
+            previewController.leadingCoverWidth = sidebarCoverWidth
+            previewController.view.needsLayout = true
+        }
+        let panelLayout = FloatingInspectorPanelLayout.shared
+        let panelFrame = panelLayout.panelFrame(inBounds: splitRightView.bounds, topInset: NavigationManager.shared.windowTitleBarHeight)
+        dashboardController.view.frame = panelFrame
+        dashboardController.view.alphaValue = panelLayout.isVisible ? 1 : 0
+        inspectorResizeHandleView.frame = panelLayout.resizeHandleFrame(forPanelFrame: panelFrame)
+        inspectorResizeHandleView.isHidden = !panelLayout.isVisible || !measureController.view.isHidden
         ViewFrameLayout(measureController.view).width(MeasureViewWidth).right(DashboardHorInset).fullHeight()
 
         var tipsY = NavigationManager.shared.windowTitleBarHeight + 10
         let visibleTips = [focusTipView].filter { !$0.isHidden && $0.superview != nil && $0.alphaValue >= 0.01 }
         for tipsView in visibleTips {
-            let midX = hierarchyController.view.bounds.width + (previewController.view.bounds.width - DashboardViewWidth) / 2
+            let contentMinX = rootView.convert(previewController.view.bounds, from: previewController.view).minX
+            let visibleMinX = max(contentMinX + sidebarCoverWidth, hierarchyController.view.frame.width)
+            let visibleMaxX = contentMinX + previewController.view.bounds.width - panelLayout.trailingObstructionWidth
+            let midX = (visibleMinX + visibleMaxX) / 2
             ViewFrameLayout(tipsView).sizeToFit().y(tipsY).midX(midX)
             tipsY = tipsView.frame.maxY + 5
         }
@@ -113,23 +145,21 @@ final class ReadViewController: BaseViewController, NSSplitViewDelegate {
         let isMeasure = param.integerValue != MeasureState.no.rawValue
         dashboardController.view.isHidden = isMeasure
         measureController.view.isHidden = !isMeasure
+        // The resize handle belongs to the cards, not to the measure panel.
+        view.needsLayout = true
     }
 
     @objc private func handleExitFocusTipView() {
         hierarchyDataSource.endFocus()
     }
 
-    // MARK: - NSSplitViewDelegate
-
-    func splitView(_: NSSplitView, canCollapseSubview _: NSView) -> Bool {
-        false
-    }
-
-    func splitView(_: NSSplitView, constrainMinCoordinate _: CGFloat, ofSubviewAt _: Int) -> CGFloat {
-        200
-    }
-
-    func splitView(_: NSSplitView, constrainMaxCoordinate _: CGFloat, ofSubviewAt _: Int) -> CGFloat {
-        700
+    @objc func toggleInspectorPanel(_: Any?) {
+        FloatingInspectorPanelLayout.shared.toggleVisibility()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.3
+            context.allowsImplicitAnimation = true
+            view.layoutSubtreeIfNeeded()
+            previewController.view.layoutSubtreeIfNeeded()
+        }
     }
 }

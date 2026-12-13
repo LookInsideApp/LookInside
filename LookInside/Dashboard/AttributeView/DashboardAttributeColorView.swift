@@ -122,7 +122,7 @@ final class DashboardAttributeColorView: DashboardAttributeView, NSMenuDelegate 
     }
 
     override func dashboardViewControllerDidChange() {
-        containerView.backgroundColorName = "DashboardCardValueBGColor"
+        containerView.applyDashboardValueStyle()
     }
 
     // MARK: - Menu

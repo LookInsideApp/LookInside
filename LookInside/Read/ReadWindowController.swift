@@ -159,6 +159,7 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
             toolbarIdentifierScale,
             NSToolbarItem.Identifier.flexibleSpace.rawValue,
             toolbarIdentifierMeasure,
+            toolbarIdentifierInspector,
         ].map { NSToolbarItem.Identifier($0) }
     }
 

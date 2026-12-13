@@ -11,7 +11,7 @@ import AppKit
 /// The content of a live inspector window: the hierarchy tree on the left;
 /// on the right the preview with the dashboard (or measure panel) over it,
 /// and the console under them; tips float above the preview.
-final class StaticViewController: BaseViewController, NSSplitViewDelegate {
+final class StaticViewController: BaseViewController, NSSplitViewDelegate, FloatingInspectorToggling {
     /// The per-document data source, owned by StaticWindowController.
     private(set) weak var hierarchyDataSource: StaticHierarchyDataSource?
 
@@ -27,7 +27,10 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         didSet { applyShowConsole() }
     }
 
-    private let mainSplitView = SplitView()
+    /// Holds the split view controller's view and, above it, the tips and
+    /// the progress bar.
+    private let rootView = BaseView()
+    private var inspectorSplitViewController: InspectorSplitViewController?
     private let rightSplitView = SplitView()
     private let splitTopView = BaseView()
 
@@ -38,6 +41,7 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     private let customViewTipView = TipsView()
     private let focusTipView = YellowTipsView()
     private let serverUpgradeTipView = TipsView()
+    private let inspectorResizeHandleView = FloatingInspectorResizeHandleView()
 
     /// Read by the DEBUG UI snapshots.
     let dashboardController: DashboardViewController
@@ -77,16 +81,7 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     }
 
     override func makeContainerView() -> NSView {
-        let splitView = mainSplitView
-        splitView.didFinishFirstLayout = { view in
-            let x = min(max(350, view.bounds.size.width * 0.3), 700)
-            view.setPosition(x, ofDividerAt: 0)
-        }
-        splitView.arrangesAllSubviews = false
-        splitView.isVertical = true
-        splitView.dividerStyle = .thin
-        splitView.delegate = self
-        return splitView
+        rootView
     }
 
     override func shouldShowConnectionTips() -> Bool {
@@ -110,8 +105,6 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         // Set by the initializer, which takes a non-optional data source.
         let dataSource = hierarchyDataSource!
 
-        addChild(hierarchyController)
-        mainSplitView.addArrangedSubview(hierarchyController.view)
         // Hand the per-document update manager down the owner chain.
         hierarchyController.hierarchyView.asyncUpdateManager = asyncUpdateManager
 
@@ -119,7 +112,16 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         rightSplitView.isVertical = false
         rightSplitView.dividerStyle = .thin
         rightSplitView.delegate = self
-        mainSplitView.addArrangedSubview(rightSplitView)
+
+        let splitViewController = InspectorSplitViewController(hierarchyController: hierarchyController, contentView: rightSplitView)
+        addChild(splitViewController)
+        splitViewController.view.frame = rootView.bounds
+        splitViewController.view.autoresizingMask = [.width, .height]
+        rootView.addSubview(splitViewController.view)
+        splitViewController.sidebarWidthDidChange = { [weak self] in
+            self?.view.needsLayout = true
+        }
+        inspectorSplitViewController = splitViewController
 
         rightSplitView.addArrangedSubview(splitTopView)
 
@@ -131,6 +133,22 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         dashboardController.asyncUpdateManager = asyncUpdateManager
         splitTopView.addSubview(dashboardController.view)
         addChild(dashboardController)
+
+        splitTopView.addSubview(inspectorResizeHandleView)
+        inspectorResizeHandleView.onDrag = { [weak self] widthChange in
+            guard let self else { return }
+            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitTopView.bounds.width)
+        }
+        notificationObservers.append(NotificationCenter.default.addObserver(
+            forName: FloatingInspectorPanelLayout.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.view.needsLayout = true
+                self?.viewsPreviewController.view.needsLayout = true
+            }
+        })
 
         // Once the window has a live document, hand it to the children that
         // send per-document requests (dashboard, console).
@@ -303,10 +321,13 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        let dashboardLayout = StaticLayout(dashboardController.view)
-        dashboardLayout.width(DashboardViewWidth)
-        dashboardLayout.right(0)
-        dashboardLayout.fullHeight()
+        let windowTitleHeight = NavigationManager.shared.windowTitleBarHeight
+        let panelLayout = FloatingInspectorPanelLayout.shared
+        let panelFrame = panelLayout.panelFrame(inBounds: splitTopView.bounds, topInset: windowTitleHeight)
+        dashboardController.view.frame = panelFrame
+        dashboardController.view.alphaValue = panelLayout.isVisible ? 1 : 0
+        inspectorResizeHandleView.frame = panelLayout.resizeHandleFrame(forPanelFrame: panelFrame)
+        inspectorResizeHandleView.isHidden = !panelLayout.isVisible || !measureController.view.isHidden
 
         let measureLayout = StaticLayout(measureController.view)
         measureLayout.width(MeasureViewWidth)
@@ -314,8 +335,11 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         measureLayout.fullHeight()
 
         StaticLayout(viewsPreviewController.view).fullFrame()
-
-        let windowTitleHeight = NavigationManager.shared.windowTitleBarHeight
+        let sidebarCoverWidth = inspectorSplitViewController?.sidebarCoverWidth ?? 0
+        if abs(viewsPreviewController.leadingCoverWidth - sidebarCoverWidth) > 0.5 {
+            viewsPreviewController.leadingCoverWidth = sidebarCoverWidth
+            viewsPreviewController.view.needsLayout = true
+        }
 
         let progressLayout = StaticLayout(progressView)
         progressLayout.fullWidth()
@@ -334,7 +358,12 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         ]
         var tipsY = windowTitleHeight + 10
         for tipsView in tips.compactMap({ $0 }) where Self.isVisible(tipsView) {
-            let midX = hierarchyController.view.frame.width + (viewsPreviewController.view.frame.width - DashboardViewWidth) / 2
+            // Centred between the sidebar and the floating inspector; the
+            // content runs under the sidebar on macOS 26 and later.
+            let contentMinX = rootView.convert(viewsPreviewController.view.bounds, from: viewsPreviewController.view).minX
+            let visibleMinX = max(contentMinX + sidebarCoverWidth, hierarchyController.view.frame.width)
+            let visibleMaxX = contentMinX + viewsPreviewController.view.frame.width - panelLayout.trailingObstructionWidth
+            let midX = (visibleMinX + visibleMaxX) / 2
             let layout = StaticLayout(tipsView)
             layout.sizeToFit()
             layout.y(tipsY)
@@ -346,6 +375,18 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     /// ShortCocoa's `visibles` filter.
     private static func isVisible(_ view: NSView) -> Bool {
         !view.isHidden && view.superview != nil && view.alphaValue >= 0.01
+    }
+
+    // MARK: - Floating inspector
+
+    @objc func toggleInspectorPanel(_: Any?) {
+        FloatingInspectorPanelLayout.shared.toggleVisibility()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.3
+            context.allowsImplicitAnimation = true
+            view.layoutSubtreeIfNeeded()
+            viewsPreviewController.view.layoutSubtreeIfNeeded()
+        }
     }
 
     // MARK: - Console
@@ -408,17 +449,11 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     }
 
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate _: CGFloat, ofSubviewAt _: Int) -> CGFloat {
-        if splitView === mainSplitView {
-            return HierarchyMinWidth
-        }
-        return splitView.bounds.size.height * 0.3
+        splitView.bounds.size.height * 0.3
     }
 
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate _: CGFloat, ofSubviewAt _: Int) -> CGFloat {
-        if splitView === mainSplitView {
-            return max(splitView.bounds.size.width - DashboardViewWidth - 100, HierarchyMinWidth)
-        }
-        return splitView.bounds.size.height - 50
+        splitView.bounds.size.height - 50
     }
 
     func splitViewDidResizeSubviews(_: Notification) {
@@ -495,6 +530,8 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         let isMeasure = param.integerValue != MeasureState.no.rawValue
         dashboardController.view.isHidden = isMeasure
         measureController.view.isHidden = !isMeasure
+        // The resize handle belongs to the cards, not to the measure panel.
+        view.needsLayout = true
     }
 
     private func handleSelectItemDidChange() {

@@ -164,7 +164,7 @@ final class DashboardAttributeNumberInputView: DashboardAttributeView, NSTextFie
     }
 
     override func dashboardViewControllerDidChange() {
-        inputView.textFieldView.backgroundColorName = "DashboardCardValueBGColor"
+        inputView.textFieldView.applyDashboardValueStyle()
     }
 
     // MARK: - NSTextFieldDelegate

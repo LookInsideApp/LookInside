@@ -105,7 +105,7 @@ final class DashboardAttributeTextView: DashboardAttributeView, NSTextViewDelega
     }
 
     override func dashboardViewControllerDidChange() {
-        backgroundColorName = "DashboardCardValueBGColor"
+        applyDashboardValueStyle()
     }
 
     private func jumpTargetItem() -> DisplayItem? {

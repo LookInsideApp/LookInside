@@ -7,12 +7,13 @@ import AppKit
 
 extension NumberInputView {
     /// The field's height in the horizontal and the vertical style.
-    static let horizontalHeight: CGFloat = 21
-    static let verticalHeight: CGFloat = 38
+    static let horizontalHeight: CGFloat = 24
+    static let verticalHeight: CGFloat = 41
 }
 
 enum NumberInputViewStyle: UInt {
-    /// The title sits inside the field, on its right.
+    /// The title sits inside the field: a one-letter axis (X, Y, W, H…) on
+    /// its left as a prefix, a longer title on its right.
     case horizontal
     /// The title sits under the field.
     case vertical
@@ -49,8 +50,7 @@ class NumberInputView: BaseView {
     }
 
     private func setUp() {
-        textFieldView.backgroundColorName = "DashboardCardValueBGColor"
-        textFieldView.layer?.cornerRadius = DashboardCardControlCornerRadius
+        textFieldView.applyDashboardValueStyle()
         let textField = textFieldView.textField
         textField.cell = NSTextFieldCell()
         textField.cell?.focusRingType = .none
@@ -61,7 +61,7 @@ class NumberInputView: BaseView {
         textField.cell?.isSelectable = true
         textField.drawsBackground = false
         textField.textColor = NSColor(named: "DashboardCardValueColor")
-        textField.font = NSFont.systemFont(ofSize: 12)
+        textField.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         addSubview(textFieldView)
 
         titleLabel.alignment = .center
@@ -79,9 +79,16 @@ class NumberInputView: BaseView {
         textFieldView.frameLayout.fullWidth().height(NumberInputView.horizontalHeight)
         switch viewStyle {
         case .horizontal:
-            titleLabel.frameLayout.sizeToFit().minWidth(15).verAlign().right(2)
             var insets = textFieldView.insets
-            insets.right = frame.width - titleLabel.frame.minX + 2
+            if titleIsPrefix {
+                titleLabel.frameLayout.sizeToFit().verAlign().x(7)
+                insets.left = titleLabel.frame.maxX + 4
+                insets.right = 5
+            } else {
+                titleLabel.frameLayout.sizeToFit().minWidth(15).verAlign().right(2)
+                insets.left = 5
+                insets.right = frame.width - titleLabel.frame.minX + 2
+            }
             textFieldView.insets = insets
         case .vertical:
             // Clamped to the column width, so a title wider than its column
@@ -128,6 +135,12 @@ class NumberInputView: BaseView {
         }
     }
 
+    /// A one-letter title in the horizontal style reads as the value's axis
+    /// and leads the field.
+    private var titleIsPrefix: Bool {
+        viewStyle == .horizontal && ((title ?? "") as NSString).length == 1
+    }
+
     private func updateTitleLabelFontAndColor() {
         if viewStyle == .horizontal {
             if ((title ?? "") as NSString).length > 1 {
@@ -135,7 +148,7 @@ class NumberInputView: BaseView {
                 titleLabel.font = NSFont.systemFont(ofSize: 12)
             } else {
                 titleLabel.textColor = NSColor(named: "DashboardInputAccessoryColor")
-                titleLabel.font = NSFont.systemFont(ofSize: 10)
+                titleLabel.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
             }
         } else {
             titleLabel.font = NSFont.systemFont(ofSize: 11)

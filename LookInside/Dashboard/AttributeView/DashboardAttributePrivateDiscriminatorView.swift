@@ -436,7 +436,7 @@ final class DashboardAttributePrivateDiscriminatorView: DashboardAttributeView {
 
     private func setUpCard(_ card: BaseView, titleLabel: TextLabel, title: String) {
         card.layer?.cornerRadius = DashboardMetrics.cardControlCornerRadius
-        card.backgroundColorName = "DashboardCardValueBGColor"
+        card.applyDashboardValueStyle()
         titleLabel.stringValue = title
         titleLabel.font = DashboardStyle.font(11)
         titleLabel.textColor = NSColor(named: "DashboardInputAccessoryColor")

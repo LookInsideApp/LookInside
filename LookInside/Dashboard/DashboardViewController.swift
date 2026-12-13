@@ -21,6 +21,11 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     private let cardContainerView = BaseView()
     private let searchContainerView = BaseView()
     private let headerView = DashboardHeaderView()
+    /// The glass behind the search, pinned above the scrolling cards.
+    private let searchBarBackgroundView = FloatingGlassBackgroundView(cornerRadius: 19)
+    /// The selected object's own card, first in the column.
+    private let objectCardView = DashboardObjectCardView()
+    private var hasScrolledToTop = false
 
     private var groupList: [AttributesGroup] = []
     /// Keyed by `AttributesGroup.uniqueKey`.
@@ -92,11 +97,18 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.scrollerStyle = .overlay
         scrollView.contentView.documentView = documentView
         containerView.addSubview(scrollView)
 
+        // The cards scroll under the pinned search bar.
+        containerView.addSubview(searchBarBackgroundView)
         headerView.delegate = self
-        documentView.addSubview(headerView)
+        containerView.addSubview(headerView)
+
+        objectCardView.dashboardViewController = self
+        documentView.addSubview(objectCardView)
 
         documentView.addSubview(cardContainerView)
 
@@ -155,14 +167,29 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
 
         scrollView.dashboardLayout.fullFrame()
 
+        // The dashboard's frame keeps the window's right margin for the
+        // scroller; the cards and the search bar stop short of it.
+        let margin = FloatingInspectorPanelLayout.margin
         let verMargin: CGFloat = 10
-        let horInset = DashboardMetrics.horInset
-        let contentWidth = DashboardMetrics.viewWidth - horInset * 2
+        let contentWidth = max(view.bounds.width - margin, 1)
+        let searchBarHeight: CGFloat = 40
 
-        headerView.dashboardLayout.width(contentWidth).x(horInset).height(23).y(10)
+        searchBarBackgroundView.frame = NSRect(x: 0, y: 0, width: contentWidth, height: searchBarHeight)
+        headerView.frame = searchBarBackgroundView.frame.insetBy(dx: 7, dy: 0)
+
+        let topInset = searchBarHeight + verMargin
+        if abs(scrollView.contentInsets.top - topInset) > 0.5 {
+            scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: margin, right: 0)
+            scrollView.scrollerInsets = NSEdgeInsets(top: topInset, left: 0, bottom: margin, right: 0)
+        }
 
         if !cardContainerView.isHidden {
-            cardContainerView.dashboardLayout.width(contentWidth).x(horInset).y(headerView.frame.maxY + verMargin)
+            var cardContainerY: CGFloat = 0
+            if !objectCardView.isHidden {
+                objectCardView.dashboardLayout.width(contentWidth).x(0).y(0).heightToFit()
+                cardContainerY = objectCardView.frame.maxY + verMargin
+            }
+            cardContainerView.dashboardLayout.width(contentWidth).x(0).y(cardContainerY)
             var y: CGFloat = 0
             for group in groupList {
                 guard let view = cardViews[group.uniqueKey() ?? ""], !view.isHidden else { continue }
@@ -174,7 +201,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
         }
 
         if !searchContainerView.isHidden {
-            searchContainerView.dashboardLayout.width(contentWidth).x(horInset).y(headerView.frame.maxY + verMargin)
+            searchContainerView.dashboardLayout.width(contentWidth).x(0).y(0)
             var y: CGFloat = 0
             for view in searchPropViews where !view.isHidden {
                 view.dashboardLayout.width(contentWidth).x(0).heightToFit().y(y)
@@ -186,6 +213,12 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
             }
             searchContainerView.dashboardLayout.height(y)
             documentView.dashboardLayout.fullWidth().y(0).toMaxY(searchContainerView.frame.maxY)
+        }
+
+        if !hasScrolledToTop, documentView.frame.height > 0 {
+            hasScrolledToTop = true
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: -topInset))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
         }
     }
 
@@ -206,6 +239,9 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     private func reload(groupList list: [AttributesGroup]) {
         groupList = list
 
+        objectCardView.render(item: currentDataSource()?.selectedItem)
+        searchBarBackgroundView.isHidden = list.isEmpty
+        headerView.isHidden = list.isEmpty
         if list.isEmpty {
             scrollView.isHidden = true
             return
@@ -418,6 +454,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     }
 
     func dashboardHeaderView(_ view: DashboardHeaderView, didToggleActive isActive: Bool) {
+        objectCardView.isHidden = isActive || currentDataSource()?.selectedItem == nil
         if isActive {
             cardContainerView.animator().isHidden = true
             currentDataSource()?.shouldAvoidChangingPreviewSelectionDueToDashboardSearch = true

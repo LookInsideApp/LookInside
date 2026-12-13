@@ -27,6 +27,15 @@ final class WindowToolbarHelper: NSObject {
         assert(identifier != toolbarIdentifierAppInReadMode, "Use makeAppInReadModeItemWithAppInfo:")
 
         switch identifier {
+        case toolbarIdentifierInspector:
+            let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(identifier))
+            item.label = NSLocalizedString("Inspector", comment: "Toolbar item that shows or hides the floating inspector")
+            item.toolTip = NSLocalizedString("Show or hide the inspector", comment: "")
+            item.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: item.label)
+            item.isBordered = true
+            item.action = #selector(FloatingInspectorToggling.toggleInspectorPanel(_:))
+            return item
+
         case toolbarIdentifierGestureDebug:
             let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(identifier))
             item.label = NSLocalizedString("Gestures", comment: "")

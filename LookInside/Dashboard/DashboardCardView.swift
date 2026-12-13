@@ -9,9 +9,12 @@
 import AppKit
 import QuartzCore
 
-/// The clickable title row of a card: icon, title, SwiftUI accent and
-/// disclosure arrow.
+/// The clickable title row of a card: icon, title and SwiftUI accent on
+/// the leading side, the disclosure chevron on the trailing side.
 final class DashboardCardTitleControl: BaseControl {
+    /// The inset of the icon and the chevron from the card's edges.
+    static let horizontalPadding: CGFloat = 14
+
     let iconImageView = NSImageView()
     let label = TextLabel()
     let disclosureImageView = NSImageView()
@@ -22,9 +25,11 @@ final class DashboardCardTitleControl: BaseControl {
         addSubview(iconImageView)
 
         label.textColor = .labelColor
-        label.font = DashboardStyle.font(13)
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
         addSubview(label)
 
+        disclosureImageView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+        disclosureImageView.contentTintColor = .tertiaryLabelColor
         addSubview(disclosureImageView)
 
         accentImageView.contentTintColor = AppHelper.accentColor()
@@ -38,15 +43,16 @@ final class DashboardCardTitleControl: BaseControl {
 
     override func layout() {
         super.layout()
-        iconImageView.dashboardLayout.sizeToFit().verAlign().x(DashboardMetrics.horInset).offsetY(-1)
-        label.dashboardLayout.sizeToFit().verAlign().offsetY(-1).x(iconImageView.frame.maxX + 3)
+        let padding = Self.horizontalPadding
+        iconImageView.dashboardLayout.sizeToFit().verAlign().x(padding)
+        label.dashboardLayout.sizeToFit().verAlign().x(iconImageView.frame.maxX + 8)
 
         var tailX = label.frame.maxX
         if !accentImageView.isHidden {
             accentImageView.dashboardLayout.sizeToFit().verAlign().x(tailX + 4)
             tailX = accentImageView.frame.maxX
         }
-        disclosureImageView.dashboardLayout.sizeToFit().verAlign().x(tailX + 3)
+        disclosureImageView.dashboardLayout.sizeToFit().verAlign().right(padding)
     }
 }
 
@@ -58,11 +64,15 @@ protocol DashboardCardViewDelegate: AnyObject {
 /// sections, and a "more" button that offers the hidden sections in a
 /// panel beside the window.
 final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAccessoryWindowControllerDelegate {
-    private let titleHeight: CGFloat = 30
-    private let insetBottom: CGFloat = 12
-    private var contentsY: CGFloat = 35
+    private static let cornerRadius: CGFloat = 20
+    private static let horizontalPadding = DashboardCardTitleControl.horizontalPadding
 
-    private let backgroundEffectView = VisualEffectView()
+    private let titleHeight: CGFloat = 44
+    private let insetBottom: CGFloat = 14
+    private var contentsY: CGFloat = 46
+
+    private let backgroundEffectView = FloatingGlassBackgroundView(cornerRadius: DashboardCardView.cornerRadius)
+    private var hoverTrackingArea: NSTrackingArea?
     private let titleControl = DashboardCardTitleControl()
     private lazy var detailButton = NSButton(image: DashboardStyle.image("icon_more") ?? NSImage(), target: self, action: #selector(handleClickDetailButton))
     private var relationHelpButton: NSButton?
@@ -80,23 +90,30 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
 
     var isCollapsed = false {
         didSet {
-            titleControl.disclosureImageView.image = DashboardStyle.image(isCollapsed ? "icon_arrow_right" : "icon_arrow_down")
+            titleControl.disclosureImageView.image = NSImage(
+                systemSymbolName: isCollapsed ? "chevron.right" : "chevron.down",
+                accessibilityDescription: nil
+            )
         }
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        layer?.cornerRadius = DashboardMetrics.cardCornerRadius
+        layer?.cornerRadius = Self.cornerRadius
+        layer?.masksToBounds = false
 
-        backgroundEffectView.blendingMode = .withinWindow
-        backgroundEffectView.state = .active
         addSubview(backgroundEffectView)
 
         titleControl.addTarget(self, clickAction: #selector(handleClickTitle))
         addSubview(titleControl)
 
+        detailButton.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: NSLocalizedString("More Sections", comment: "Floating inspector: offers the card's hidden sections"))
+        detailButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        detailButton.contentTintColor = .secondaryLabelColor
         detailButton.bezelStyle = .roundRect
         detailButton.isBordered = false
+        // Shown while the pointer is over the card.
+        detailButton.alphaValue = 0
         addSubview(detailButton)
 
         updateColors()
@@ -112,19 +129,48 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
         super.layout()
         backgroundEffectView.dashboardLayout.fullFrame()
         titleControl.dashboardLayout.fullWidth().height(titleHeight).y(0)
-        if detailButton.isVisible {
-            detailButton.dashboardLayout.width(50).height(28).right(-3).y(0)
+        // The chevron sits at the trailing padding; the more button and the
+        // relation help go to its left.
+        var trailingX = bounds.width - Self.horizontalPadding - 14 - 6
+        if !detailButton.isHidden {
+            detailButton.frame = NSRect(x: trailingX - 24, y: (titleHeight - 24) / 2, width: 24, height: 24)
+            trailingX = detailButton.frame.minX - 2
         }
-        if let relationHelpButton, relationHelpButton.isVisible {
-            relationHelpButton.dashboardLayout.width(30).height(28).right(5).y(0)
+        if let relationHelpButton, !relationHelpButton.isHidden {
+            relationHelpButton.frame = NSRect(x: trailingX - 24, y: (titleHeight - 24) / 2, width: 24, height: 24)
         }
 
         guard attrGroup != nil, !sectionViews.isEmpty else { return }
 
         var y = contentsY
         for view in sectionViews {
-            view.dashboardLayout.x(DashboardMetrics.horInset).toRight(DashboardMetrics.horInset).heightToFit().y(y)
+            view.dashboardLayout.x(Self.horizontalPadding).toRight(Self.horizontalPadding).heightToFit().y(y)
             y = view.frame.maxY + DashboardMetrics.sectionMarginTop
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let trackingArea = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(trackingArea)
+        hoverTrackingArea = trackingArea
+    }
+
+    override func mouseEntered(with _: NSEvent) {
+        setHoverControlsVisible(true)
+    }
+
+    override func mouseExited(with _: NSEvent) {
+        setHoverControlsVisible(false)
+    }
+
+    private func setHoverControlsVisible(_ isVisible: Bool) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            detailButton.animator().alphaValue = isVisible ? 1 : 0
         }
     }
 
@@ -134,7 +180,7 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
             size.height = titleHeight
             return size
         }
-        size.width -= DashboardMetrics.horInset * 2
+        size.width -= Self.horizontalPadding * 2
         var height = contentsY
         for view in sectionViews {
             height += view.sizeThatFits(size).height + DashboardMetrics.sectionMarginTop
@@ -151,14 +197,7 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
             assertionFailure()
             return
         }
-        switch attrGroup.identifier {
-        case AttributesGroup.Identifier.class:
-            contentsY = 28
-        case AttributesGroup.Identifier.relation:
-            contentsY = 30
-        default:
-            contentsY = 35
-        }
+        contentsY = titleHeight + 2
 
         let inspectedAppInfo = dashboardViewController?.currentDataSource()?.rawHierarchyInfo?.appInfo
         let isMacTarget = AppHelper.appInfoLooksLikeMacTarget(inspectedAppInfo)
@@ -409,7 +448,9 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
 
     private func showRelationHelpButton() {
         if relationHelpButton == nil {
-            let button = NSButton(image: DashboardStyle.image("ic_question") ?? NSImage(), target: self, action: #selector(handleRelationHelpButton))
+            let button = NSButton(image: NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: nil) ?? NSImage(), target: self, action: #selector(handleRelationHelpButton))
+            button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+            button.contentTintColor = .tertiaryLabelColor
             button.bezelStyle = .roundRect
             button.isBordered = false
             relationHelpButton = button

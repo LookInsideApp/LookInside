@@ -475,6 +475,7 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
         if !MessageManager.sharedInstance().queryMessages().isEmpty {
             identifiers.append(NSToolbarItem.Identifier(toolbarIdentifierMessage))
         }
+        identifiers.append(NSToolbarItem.Identifier(toolbarIdentifierInspector))
         return identifiers
     }
 

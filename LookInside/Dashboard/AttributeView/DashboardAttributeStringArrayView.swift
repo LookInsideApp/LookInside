@@ -9,99 +9,86 @@
 import AppKit
 import LookInsideHostCore
 
-/// A list of selectable texts separated by hairlines: the class chain and
-/// the relations of an object.
-class DashboardAttributeStringArrayView: DashboardAttributeView {
-    private let labelsVerInterSpace: CGFloat = 10
+/// The class chains of the object as vertical timelines: one dot per class,
+/// the full demangled name wrapped (never cut) with module prefixes and
+/// generic punctuation dimmed, and under it the binary the class comes from,
+/// whose full path shows on hover. A view's own chain comes first, then the
+/// chain of the view controller it is the view of.
+final class DashboardAttributeClassView: DashboardAttributeView {
+    private struct Row {
+        let nameLabel: TextLabel
+        let imageLabel: NSTextField
+        let dotLayer: CALayer
+        let lineLayer: CALayer
+        let chainIndex: Int
+        let isFirstInChain: Bool
+    }
 
-    private var labels: [TextLabel] = []
-    private var sepLayers: [CALayer] = []
+    private static let dotSize: CGFloat = 8
+    private static let textX: CGFloat = 20
+    private static let rowSpacing: CGFloat = 8
+    private static let chainSpacing: CGFloat = 14
+
+    /// The image each class comes from, nested like the attribute's value
+    /// (InspectedAttribute.Identifier.Class.Class.imagePaths); nil from a Server that does not
+    /// send them. Set before the attribute, which renders.
+    var classImagePaths: [[String]]?
+
+    private var rows: [Row] = []
+    private var chainTitleLabels: [NSTextField] = []
     private var danceButton: NSButton?
 
-    /// The texts to list. Subclasses must override.
-    func stringList(with _: InspectedAttribute) -> [String] {
-        assertionFailure("should implement by subclass")
-        return []
-    }
-
-    /// The texts as shown: `stringList(with:)` in the list's one style,
-    /// unless a subclass styles parts of them.
-    func attributedStringList(with attribute: InspectedAttribute) -> [NSAttributedString] {
-        stringList(with: attribute).map { DashboardText.attributed($0, font: DashboardStyle.font(12), color: .labelColor, lineHeight: 18) }
-    }
-
-    /// A tooltip per text; none unless a subclass has them.
-    func toolTipList(with _: InspectedAttribute) -> [String?] {
-        []
-    }
-
-    override func layout() {
-        super.layout()
-        for (idx, label) in labels.enumerated() {
-            let y = idx > 0 ? labels[idx - 1].frame.maxY + labelsVerInterSpace : 0
-            label.dashboardLayout.fullFrame().heightToFit().y(y)
-            if idx > 0 {
-                guard sepLayers.indices.contains(idx - 1) else {
-                    assertionFailure()
-                    continue
-                }
-                sepLayers[idx - 1].dashboardLayout.fullFrame().height(1).y(label.frame.minY - labelsVerInterSpace / 2.0 + 1)
-            }
-        }
-        if let danceButton, danceButton.isVisible {
-            danceButton.dashboardLayout.width(150).horAlign().height(25).bottom(0)
-        }
-    }
-
-    override func sizeThatFits(_ limitedSize: NSSize) -> NSSize {
-        var size = limitedSize
-        var height: CGFloat = 0
-        for (idx, label) in labels.enumerated() {
-            height += label.sizeThatFits(limitedSize).height
-            if idx > 0 {
-                height += labelsVerInterSpace
-            }
-        }
-        if let danceButton, danceButton.isVisible {
-            height += 35
-        }
-        size.height = height
-        return size
-    }
-
     override func renderWithAttribute() {
+        rows.forEach { row in
+            row.nameLabel.removeFromSuperview()
+            row.imageLabel.removeFromSuperview()
+            row.dotLayer.removeFromSuperlayer()
+            row.lineLayer.removeFromSuperlayer()
+        }
+        rows.removeAll()
+        chainTitleLabels.forEach { $0.removeFromSuperview() }
+        chainTitleLabels.removeAll()
         guard let attribute else { return }
-        let list = attributedStringList(with: attribute)
-        let toolTips = toolTipList(with: attribute)
 
-        while labels.count > list.count {
-            labels.removeLast().removeFromSuperview()
-        }
-        while labels.count < list.count {
-            let label = TextLabel()
-            label.lineBreakStrategy = []
-            label.isSelectable = true
-            label.allowsEditingTextAttributes = true
-            addSubview(label)
-            labels.append(label)
-        }
-        for (index, (label, text)) in zip(labels, list).enumerated() {
-            label.attributedStringValue = text
-            label.toolTip = toolTips.indices.contains(index) ? toolTips[index] : nil
-        }
+        let chains = classLists(of: attribute)
+        for (chainIndex, classNames) in chains.enumerated() {
+            if chains.count > 1 {
+                let title = chainIndex == 0
+                    ? NSLocalizedString("View", comment: "Floating inspector: the view's own class chain")
+                    : NSLocalizedString("View Controller", comment: "Floating inspector: the class chain of the view's controller")
+                let titleLabel = NSTextField(labelWithString: title)
+                titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+                titleLabel.textColor = .secondaryLabelColor
+                addSubview(titleLabel)
+                chainTitleLabels.append(titleLabel)
+            }
+            for (classIndex, className) in classNames.enumerated() {
+                let isFirst = classIndex == 0
+                let nameLabel = TextLabel()
+                nameLabel.configureForWrapping()
+                nameLabel.isSelectable = true
+                nameLabel.attributedStringValue = ClassNameFormatter.attributedString(for: className, fontSize: 11.5, isEmphasized: isFirst)
+                addSubview(nameLabel)
 
-        let separatorCount = list.count > 1 ? list.count - 1 : 0
-        while sepLayers.count > separatorCount {
-            sepLayers.removeLast().removeFromSuperlayer()
-        }
-        while sepLayers.count < separatorCount {
-            let sepLayer = CALayer()
-            sepLayer.removeImplicitAnimations()
-            layer?.addSublayer(sepLayer)
-            sepLayers.append(sepLayer)
-        }
-        if list.count > 1 {
-            updateColors()
+                let path = imagePath(chainIndex: chainIndex, classIndex: classIndex) ?? ""
+                let imageLabel = NSTextField(labelWithString: ClientDisplayText.imageShortName(ofImagePath: path) ?? "")
+                imageLabel.font = .systemFont(ofSize: 10.5)
+                imageLabel.textColor = .tertiaryLabelColor
+                imageLabel.lineBreakMode = .byTruncatingMiddle
+                imageLabel.toolTip = path.isEmpty ? nil : path
+                nameLabel.toolTip = path.isEmpty ? nil : path
+                addSubview(imageLabel)
+
+                let dotLayer = CALayer()
+                dotLayer.removeImplicitAnimations()
+                dotLayer.cornerRadius = Self.dotSize / 2
+                dotLayer.borderWidth = 1.5
+                let lineLayer = CALayer()
+                lineLayer.removeImplicitAnimations()
+                layer?.addSublayer(lineLayer)
+                layer?.addSublayer(dotLayer)
+                rows.append(Row(nameLabel: nameLabel, imageLabel: imageLabel, dotLayer: dotLayer, lineLayer: lineLayer, chainIndex: chainIndex, isFirstInChain: isFirst))
+            }
         }
 
         danceButton?.isHidden = true
@@ -110,16 +97,92 @@ class DashboardAttributeStringArrayView: DashboardAttributeView {
             button.title = NSLocalizedString("Navigate…", comment: "")
             button.isHidden = false
         }
-
+        updateColors()
         needsLayout = true
     }
 
     override func updateColors() {
         super.updateColors()
-        let color = DashboardStyle.separatorColor(isDarkMode: isDarkMode()).cgColor
-        for sepLayer in sepLayers {
-            sepLayer.backgroundColor = color
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            for row in rows {
+                let tint = row.chainIndex == 0 ? NSColor.controlAccentColor : NSColor.systemOrange
+                row.dotLayer.backgroundColor = row.isFirstInChain ? tint.cgColor : NSColor.clear.cgColor
+                row.dotLayer.borderColor = (row.isFirstInChain ? tint : NSColor.tertiaryLabelColor).cgColor
+                row.lineLayer.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+            }
         }
+    }
+
+    override func layout() {
+        super.layout()
+        _ = layoutRows(width: bounds.width, applyingFrames: true)
+        if let danceButton, !danceButton.isHidden {
+            danceButton.dashboardLayout.width(150).horAlign().height(25).bottom(0)
+        }
+    }
+
+    override func sizeThatFits(_ limitedSize: NSSize) -> NSSize {
+        var height = layoutRows(width: limitedSize.width, applyingFrames: false)
+        if let danceButton, !danceButton.isHidden {
+            height += 35
+        }
+        return NSSize(width: limitedSize.width, height: height)
+    }
+
+    private func layoutRows(width: CGFloat, applyingFrames: Bool) -> CGFloat {
+        let textWidth = max(width - Self.textX, 20)
+        var y: CGFloat = 0
+        var titleIndex = 0
+        var previousDotFrame: CGRect?
+        for (index, row) in rows.enumerated() {
+            if row.isFirstInChain {
+                if index > 0 {
+                    y += Self.chainSpacing
+                }
+                previousDotFrame = nil
+                if chainTitleLabels.indices.contains(titleIndex) {
+                    let titleLabel = chainTitleLabels[titleIndex]
+                    let titleHeight = titleLabel.intrinsicContentSize.height
+                    if applyingFrames {
+                        titleLabel.frame = NSRect(x: 0, y: y, width: width, height: titleHeight)
+                    }
+                    y += titleHeight + 4
+                    titleIndex += 1
+                }
+            }
+            let nameHeight = row.nameLabel.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height
+            let imageHeight = row.imageLabel.stringValue.isEmpty ? 0 : row.imageLabel.intrinsicContentSize.height
+            let dotFrame = CGRect(x: 2, y: y + 4, width: Self.dotSize, height: Self.dotSize)
+            if applyingFrames {
+                row.nameLabel.frame = NSRect(x: Self.textX, y: y, width: textWidth, height: nameHeight)
+                row.imageLabel.frame = NSRect(x: Self.textX, y: y + nameHeight, width: textWidth, height: imageHeight)
+                row.dotLayer.frame = dotFrame
+                if let previousDotFrame {
+                    row.lineLayer.isHidden = false
+                    row.lineLayer.frame = CGRect(x: dotFrame.midX - 0.5, y: previousDotFrame.maxY + 2, width: 1, height: max(dotFrame.minY - previousDotFrame.maxY - 4, 0))
+                } else {
+                    row.lineLayer.isHidden = true
+                }
+            }
+            previousDotFrame = dotFrame
+            y += nameHeight + imageHeight + Self.rowSpacing
+        }
+        return max(y - Self.rowSpacing, 0)
+    }
+
+    private func classLists(of attribute: InspectedAttribute) -> [[String]] {
+        (attribute.value as? [[String]] ?? []).map { rawClassList in
+            rawClassList.map { SwiftDemangler.completedParse(input: $0) }
+        }
+    }
+
+    private func imagePath(chainIndex: Int, classIndex: Int) -> String? {
+        guard let classImagePaths, classImagePaths.indices.contains(chainIndex),
+              classImagePaths[chainIndex].indices.contains(classIndex)
+        else {
+            return nil
+        }
+        return classImagePaths[chainIndex][classIndex]
     }
 
     private func danceSource(of attribute: InspectedAttribute?) -> String? {
@@ -143,77 +206,128 @@ class DashboardAttributeStringArrayView: DashboardAttributeView {
     }
 }
 
-/// The class chain of the object, one class list per entry, demangled, each
-/// class followed by the framework it comes from when the Server sent that.
-final class DashboardAttributeClassView: DashboardAttributeStringArrayView {
-    /// The image each class comes from, nested like the attribute's value
-    /// (InspectedAttribute.Identifier.Class.Class.imagePaths); nil from a Server that does not
-    /// send them. Set before the attribute, which renders.
-    var classImagePaths: [[String]]?
-
-    override func stringList(with attribute: InspectedAttribute) -> [String] {
-        classLists(of: attribute).map { $0.joined(separator: "\n") }
+/// The references to the object, one row each: the holder's full class name
+/// (wrapped, dimmed module prefixes) and under it the member that points
+/// here. "(Holder *) -> member" rows show the member; "(Controller *).view"
+/// rows say the object is that controller's view. The Swift class names are
+/// demangled and cached on the attribute.
+final class DashboardAttributeRelationView: DashboardAttributeView {
+    private struct Row {
+        let hostLabel: TextLabel
+        let arrowView: NSImageView
+        let memberLabel: TextLabel
+        let separatorLayer: CALayer
     }
 
-    override func attributedStringList(with attribute: InspectedAttribute) -> [NSAttributedString] {
-        classLists(of: attribute).enumerated().map { chainIndex, classNames in
-            let text = NSMutableAttributedString()
-            for (classIndex, className) in classNames.enumerated() {
-                let imageName = imagePath(chainIndex: chainIndex, classIndex: classIndex)
-                    .flatMap(ClientDisplayText.imageShortName(ofImagePath:))
-                let line = DashboardText.attributed(
-                    imageName.map { "\(className)  \($0)" } ?? className,
-                    font: DashboardStyle.font(12),
-                    color: .labelColor,
-                    lineHeight: 18
-                )
-                if let imageName {
-                    let imageRange = NSRange(location: line.length - (imageName as NSString).length, length: (imageName as NSString).length)
-                    line.addAttributes([.foregroundColor: NSColor.secondaryLabelColor, .font: DashboardStyle.font(11)], range: imageRange)
-                }
-                if classIndex > 0 {
-                    text.append(DashboardText.attributed("\n", font: DashboardStyle.font(12), lineHeight: 18))
-                }
-                text.append(line)
-            }
-            return text
-        }
-    }
-
-    /// Each chain's full image paths, one per class, for the framework names'
-    /// sake.
-    override func toolTipList(with _: InspectedAttribute) -> [String?] {
-        (classImagePaths ?? []).map { imagePaths in
-            let knownPaths = imagePaths.filter { !$0.isEmpty }
-            return knownPaths.isEmpty ? nil : knownPaths.joined(separator: "\n")
-        }
-    }
-
-    private func classLists(of attribute: InspectedAttribute) -> [[String]] {
-        (attribute.value as? [[String]] ?? []).map { rawClassList in
-            rawClassList.map { SwiftDemangler.completedParse(input: $0) }
-        }
-    }
-
-    private func imagePath(chainIndex: Int, classIndex: Int) -> String? {
-        guard let classImagePaths, classImagePaths.indices.contains(chainIndex),
-              classImagePaths[chainIndex].indices.contains(classIndex)
-        else {
-            return nil
-        }
-        return classImagePaths[chainIndex][classIndex]
-    }
-}
-
-/// The relations of the object ("(AAA : BBB *)" and "(AAA *)" texts), with
-/// the Swift class names demangled. Cached on the attribute.
-final class DashboardAttributeRelationView: DashboardAttributeStringArrayView {
     private static let cacheKey = "cachedDemangled"
-
     private static let memberRegex = try! NSRegularExpression(pattern: #"\(\s*(\w+)\s*:\s*(\w+)\s*\*\s*\)"#)
     private static let objectRegex = try! NSRegularExpression(pattern: #"\(\s*(\w+)\s*\*\s*\)"#)
+    private static let rowSpacing: CGFloat = 12
+    private static let memberX: CGFloat = 20
 
-    override func stringList(with attribute: InspectedAttribute) -> [String] {
+    private var rows: [Row] = []
+
+    override func renderWithAttribute() {
+        rows.forEach { row in
+            row.hostLabel.removeFromSuperview()
+            row.arrowView.removeFromSuperview()
+            row.memberLabel.removeFromSuperview()
+            row.separatorLayer.removeFromSuperlayer()
+        }
+        rows.removeAll()
+        guard let attribute else { return }
+
+        for (index, text) in demangledTexts(of: attribute).enumerated() {
+            let relation = Self.parse(text)
+            let hostLabel = TextLabel()
+            hostLabel.configureForWrapping()
+            hostLabel.isSelectable = true
+            hostLabel.attributedStringValue = ClassNameFormatter.attributedString(for: relation.hostClassName, fontSize: 11.5, isEmphasized: false)
+            addSubview(hostLabel)
+
+            let arrowView = NSImageView(image: NSImage(
+                systemSymbolName: relation.isControllerView ? "rectangle.on.rectangle" : "arrow.turn.down.right",
+                accessibilityDescription: nil
+            ) ?? NSImage())
+            arrowView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            arrowView.contentTintColor = relation.isControllerView ? .systemOrange : .tertiaryLabelColor
+            addSubview(arrowView)
+
+            let memberLabel = TextLabel()
+            memberLabel.configureForWrapping()
+            memberLabel.isSelectable = true
+            memberLabel.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+            memberLabel.textColor = relation.isControllerView ? .systemOrange : .controlAccentColor
+            memberLabel.stringValue = relation.isControllerView
+                ? String(format: NSLocalizedString("%@  — this object is its view", comment: "Floating inspector relation: the object is the controller's view"), relation.memberName)
+                : relation.memberName
+            addSubview(memberLabel)
+
+            let separatorLayer = CALayer()
+            separatorLayer.removeImplicitAnimations()
+            separatorLayer.isHidden = index == 0
+            layer?.addSublayer(separatorLayer)
+            rows.append(Row(hostLabel: hostLabel, arrowView: arrowView, memberLabel: memberLabel, separatorLayer: separatorLayer))
+        }
+        updateColors()
+        needsLayout = true
+    }
+
+    override func updateColors() {
+        super.updateColors()
+        let color = DashboardStyle.separatorColor(isDarkMode: isDarkMode()).cgColor
+        rows.forEach { $0.separatorLayer.backgroundColor = color }
+    }
+
+    override func layout() {
+        super.layout()
+        _ = layoutRows(width: bounds.width, applyingFrames: true)
+    }
+
+    override func sizeThatFits(_ limitedSize: NSSize) -> NSSize {
+        NSSize(width: limitedSize.width, height: layoutRows(width: limitedSize.width, applyingFrames: false))
+    }
+
+    private func layoutRows(width: CGFloat, applyingFrames: Bool) -> CGFloat {
+        var y: CGFloat = 0
+        for (index, row) in rows.enumerated() {
+            if index > 0 {
+                if applyingFrames {
+                    row.separatorLayer.frame = CGRect(x: 0, y: y + Self.rowSpacing / 2, width: width, height: 1)
+                }
+                y += Self.rowSpacing
+            }
+            let hostHeight = row.hostLabel.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height
+            let memberWidth = max(width - Self.memberX, 20)
+            let memberHeight = row.memberLabel.sizeThatFits(NSSize(width: memberWidth, height: .greatestFiniteMagnitude)).height
+            if applyingFrames {
+                row.hostLabel.frame = NSRect(x: 0, y: y, width: width, height: hostHeight)
+                row.memberLabel.frame = NSRect(x: Self.memberX, y: y + hostHeight + 2, width: memberWidth, height: memberHeight)
+                row.arrowView.frame = NSRect(x: 2, y: y + hostHeight + 3, width: 14, height: 14)
+            }
+            y += hostHeight + 2 + memberHeight
+        }
+        return y
+    }
+
+    /// Splits "(Holder *) -> member" and "(Controller *).view"; any other
+    /// text is shown whole as the holder.
+    static func parse(_ text: String) -> (hostClassName: String, memberName: String, isControllerView: Bool) {
+        guard text.hasPrefix("("), let closingRange = text.range(of: "*)") else {
+            return (text, "", false)
+        }
+        let hostClassName = text[text.index(after: text.startIndex) ..< closingRange.lowerBound].trimmingCharacters(in: .whitespaces)
+        let remainder = text[closingRange.upperBound...].trimmingCharacters(in: .whitespaces)
+        if remainder.hasPrefix("->") {
+            return (hostClassName, remainder.dropFirst(2).trimmingCharacters(in: .whitespaces), false)
+        }
+        if remainder.hasPrefix(".") {
+            return (hostClassName, String(remainder.dropFirst()), true)
+        }
+        return (hostClassName, remainder, false)
+    }
+
+    private func demangledTexts(of attribute: InspectedAttribute) -> [String] {
         if let cache = attribute.getBindObject(forKey: Self.cacheKey) as? [String] {
             return cache
         }
