@@ -43,6 +43,12 @@ final class InspectorSplitViewController: NSSplitViewController {
         return sidebarItem.viewController.view.frame.width
     }
 
+    deinit {
+        if let resizeObserver {
+            NotificationCenter.default.removeObserver(resizeObserver)
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 

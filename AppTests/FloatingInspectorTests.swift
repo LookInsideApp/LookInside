@@ -104,6 +104,22 @@ extension HostAppTests {
             }
         }
 
+        @Test("dragging wider while the cards are narrowed for now keeps their remembered width")
+        func draggingWiderWhileNarrowedKeepsTheRememberedWidth() throws {
+            try withScratchLayout { layout, _ in
+                layout.resize(by: 1000, containerWidth: 2000, leadingCover: 0)
+                #expect(layout.width == 640)
+
+                // Shown at 310 beside a 350 sidebar in 1000: already as wide
+                // as the room allows.
+                layout.resize(by: 50, containerWidth: 1000, leadingCover: 350)
+                #expect(layout.width == 640, "a drag that changes nothing on screen keeps the width")
+
+                layout.resize(by: -20, containerWidth: 1000, leadingCover: 350)
+                #expect(layout.width == 290, "a narrower drag starts from what is shown")
+            }
+        }
+
         @Test("hiding the cards takes the keys from a field inside them")
         func hidingTheCardsTakesTheKeysFromTheirSearchField() throws {
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
@@ -320,6 +336,72 @@ extension HostAppTests {
             try #require(screenshotAfter !== screenshotBefore, "expanding switches between the group and the solo screenshot")
             #expect(await waitUntil { thumbnail.image === screenshotAfter })
             withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("deleting the last character of the attribute search keeps the field's keys")
+        func deletingTheLastCharacterKeepsTheSearchFieldFocused() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 360, height: 800), styleMask: [.titled], backing: .buffered, defer: true)
+            window.contentViewController = dashboard
+            dataSource.selectedItem = item
+            let header = try #require(firstSubview(of: DashboardHeaderView.self, in: dashboard.view))
+            let searchField = try #require(firstSubview(of: NSSearchField.self, in: header))
+            window.makeFirstResponder(searchField)
+            let fieldEditor = try #require(searchField.currentEditor() as? NSTextView)
+
+            fieldEditor.insertText("fra", replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(header.isActive)
+            for _ in 0 ..< 3 {
+                fieldEditor.deleteBackward(nil)
+            }
+            #expect(searchField.stringValue.isEmpty)
+            #expect((window.firstResponder as? NSView)?.isDescendant(of: searchField) == true, "the next key would go to the window")
+
+            fieldEditor.insertText("b", replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(header.isActive, "typing again searches again")
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card shows unusable geometry without crashing")
+        func objectCardSurvivesUnusableGeometry() async throws {
+            let item = layerItem(oid: 1)
+            // A malformed or imported file can carry these; the Server
+            // filters them, a file need not.
+            item.frame = CGRect(x: CGFloat.infinity, y: 1e300, width: CGFloat.infinity, height: 12)
+            item.alpha = Float.nan
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            #expect(labelTexts(in: objectCard).contains("— × 12"))
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card's Preview button works in a read window")
+        func previewButtonWorksInReadWindows() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            let previewTitle = NSLocalizedString("Preview", comment: "")
+            let previewButton = try #require(buttons(in: objectCard).first { $0.title == previewTitle })
+            // The hierarchy's context menu takes a node out of a file's
+            // preview too.
+            #expect(previewButton.isEnabled)
+            withExtendedLifetime(dataSource) {}
+        }
+
+        private func buttons(in view: NSView) -> [NSButton] {
+            view.subviews.flatMap { subview -> [NSButton] in
+                ((subview as? NSButton).map { [$0] } ?? []) + buttons(in: subview)
+            }
         }
 
         @Test("leaving the attribute search field ends the search, so the preview takes clicks again")

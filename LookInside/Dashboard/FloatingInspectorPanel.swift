@@ -67,8 +67,11 @@ final class FloatingInspectorPanelLayout {
     /// `minimumPreviewWidth` wide beside the sidebar.
     func resize(by widthChange: CGFloat, containerWidth: CGFloat, leadingCover: CGFloat) {
         let maximumWidth = Self.widthLimit(containerWidth: containerWidth, leadingCover: leadingCover)
-        let newWidth = min(max(displayedWidth(containerWidth: containerWidth, leadingCover: leadingCover) + widthChange, Self.minimumWidth), maximumWidth)
-        guard abs(newWidth - width) >= 0.5 else { return }
+        let shownWidth = displayedWidth(containerWidth: containerWidth, leadingCover: leadingCover)
+        let newWidth = min(max(shownWidth + widthChange, Self.minimumWidth), maximumWidth)
+        // A drag that changes nothing on screen keeps the remembered width,
+        // which may be wider than the room allows for now.
+        guard abs(newWidth - shownWidth) >= 0.5 else { return }
         width = newWidth
         defaults.set(Double(width), forKey: Self.widthDefaultsKey)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)

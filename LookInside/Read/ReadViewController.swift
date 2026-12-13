@@ -104,6 +104,12 @@ final class ReadViewController: BaseViewController {
         fatalError("init(coder:) is not supported")
     }
 
+    deinit {
+        if let panelLayoutObserver {
+            NotificationCenter.default.removeObserver(panelLayoutObserver)
+        }
+    }
+
     override func makeContainerView() -> NSView {
         rootView
     }

@@ -152,22 +152,38 @@ final class DashboardObjectCardView: BaseView {
             (NSLocalizedString("Origin", comment: "Floating inspector fact"), "\(Self.format(frame.minX)), \(Self.format(frame.minY))"),
             (NSLocalizedString("Children", comment: "Floating inspector fact: number of direct children"), "\(item.subitems?.count ?? 0)"),
             (NSLocalizedString("Depth", comment: "Floating inspector fact: how deep the node is in the tree"), "\(item.indentLevel())"),
-            (NSLocalizedString("Opacity", comment: "Floating inspector fact"), "\(Int((item.alpha * 100).rounded()))%"),
+            (NSLocalizedString("Opacity", comment: "Floating inspector fact"), Self.formatPercent(item.alpha)),
             (NSLocalizedString("Hidden", comment: "Floating inspector fact"), item.isHidden ? NSLocalizedString("Yes", comment: "") : NSLocalizedString("No", comment: "")),
         ]
         for (tileView, fact) in zip(tileViews, facts) {
             tileView.render(caption: fact.0, value: fact.1)
         }
 
-        let isLive = dashboardViewController?.isStaticMode ?? false
-        consoleButton.isEnabled = isLive
-        previewButton.isEnabled = isLive
+        // A file has no app to print in; taking a node out of the preview
+        // works for both, as the hierarchy's context menu does.
+        consoleButton.isEnabled = dashboardViewController?.isStaticMode ?? false
         previewButton.image = NSImage(systemSymbolName: item.noPreview ? "eye.slash" : "eye", accessibilityDescription: previewButton.title)
         needsLayout = true
     }
 
+    /// Above this a value is written in exponent form, and never converted
+    /// to an integer.
+    private static let largestPlainValue: Double = 1e15
+
+    /// A file can carry geometry the Server would have filtered out:
+    /// infinite, not a number, or too large for an integer.
     private static func format(_ value: CGFloat) -> String {
-        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
+        guard value.isFinite else { return "—" }
+        if abs(value) >= largestPlainValue {
+            return String(format: "%.3g", Double(value))
+        }
+        return value.rounded() == value ? String(Int(value)) : String(format: "%.1f", Double(value))
+    }
+
+    private static func formatPercent(_ alpha: Float) -> String {
+        let percent = Double(alpha) * 100
+        guard percent.isFinite, abs(percent) < largestPlainValue else { return "—" }
+        return "\(Int(percent.rounded()))%"
     }
 
     /// The module of a Swift class (the part before the first dot of the

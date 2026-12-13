@@ -14,8 +14,8 @@ protocol DashboardHeaderViewDelegate: AnyObject {
 }
 
 /// The search pinned above the cards. Starting to edit activates the
-/// search; typing reports the text 0.3 s after the last keystroke; ending
-/// the edit with an empty field, or pressing Escape, deactivates it.
+/// search; typing reports the text 0.3 s after the last keystroke; leaving
+/// the field, pressing Escape or clicking its clear button deactivates it.
 final class DashboardHeaderView: BaseView, NSSearchFieldDelegate {
     private static let inputDebounceInterval: TimeInterval = 0.3
 
