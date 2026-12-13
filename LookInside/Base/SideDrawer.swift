@@ -4,10 +4,12 @@
 //
 //  A drawer that slides out of a window's trailing edge, ported to Swift
 //  from NSModernDrawer in AppKitPlus (by the same author) and kept to what
-//  the dashboard uses: the trailing edge, the classic slide out from behind
-//  the window, a Liquid Glass background from macOS 26 (the inspector
-//  material before), following the window as it moves and resizes, and a
-//  callback once it has closed.
+//  the dashboard uses: the trailing edge, the slide out from behind the
+//  window, a Liquid Glass background from macOS 26 (the inspector material
+//  before), following the window as it moves and resizes, and a callback
+//  once it has closed. It floats beside the window like the inspector's
+//  cards: a gap from the window, margins above and below, every corner
+//  round.
 //
 
 import AppKit
@@ -22,13 +24,13 @@ final class SideDrawer {
     }
 
     private static let animationDuration: TimeInterval = 0.25
-    /// The glass preset's radius; the inspector material's is smaller.
-    private static var cornerRadius: CGFloat {
-        if #available(macOS 26, *) {
-            return 14
-        }
-        return 8
-    }
+    /// As round as the inspector's cards.
+    private static let cornerRadius: CGFloat = 20
+    /// Between the window's trailing edge and the drawer.
+    static let gap: CGFloat = 8
+    /// Below the window's title bar, as the cards start, and above its
+    /// bottom edge.
+    static let verticalMargin: CGFloat = 10
 
     private let drawerWindow = DrawerWindow()
     /// Holds the content above the background.
@@ -63,18 +65,16 @@ final class SideDrawer {
     init(contentWidth: CGFloat) {
         self.contentWidth = contentWidth
 
-        // The corners facing the window stay square: the drawer sits flush
-        // against it.
         let roundedView = NSView(frame: NSRect(x: 0, y: 0, width: contentWidth, height: 400))
         roundedView.wantsLayer = true
         roundedView.layer?.cornerRadius = Self.cornerRadius
         roundedView.layer?.cornerCurve = .continuous
-        roundedView.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         roundedView.layer?.masksToBounds = true
 
         let backgroundView: NSView
         if #available(macOS 26, *) {
             let glassView = NSGlassEffectView(frame: roundedView.bounds)
+            glassView.cornerRadius = Self.cornerRadius
             glassView.contentView = contentHolder
             backgroundView = glassView
         } else {
@@ -94,14 +94,21 @@ final class SideDrawer {
 
     // MARK: - Geometry
 
-    /// Where the drawer sits open: against `parentFrame`'s trailing edge,
-    /// as tall as it, kept within the screen's visible frame.
-    static func openFrame(parentFrame: NSRect, contentWidth: CGFloat, screenVisibleFrame: NSRect) -> NSRect {
+    /// Where the drawer sits open: `gap` beyond `parentFrame`'s trailing
+    /// edge, `topInset` below its top and `bottomInset` above its bottom,
+    /// kept within the screen's visible frame.
+    static func openFrame(
+        parentFrame: NSRect,
+        contentWidth: CGFloat,
+        topInset: CGFloat,
+        bottomInset: CGFloat,
+        screenVisibleFrame: NSRect
+    ) -> NSRect {
         var frame = NSRect(
-            x: parentFrame.maxX,
-            y: parentFrame.minY,
+            x: parentFrame.maxX + gap,
+            y: parentFrame.minY + bottomInset,
             width: max(1, contentWidth),
-            height: max(1, parentFrame.height)
+            height: max(1, parentFrame.height - topInset - bottomInset)
         )
         if !screenVisibleFrame.isEmpty {
             let clipped = frame.intersection(screenVisibleFrame)
@@ -112,17 +119,21 @@ final class SideDrawer {
         return frame
     }
 
-    /// Where the drawer sits closed: behind the parent, one width further
-    /// in, from where it slides out.
+    /// Where the drawer sits closed: behind the parent, from where it
+    /// slides out.
     static func closedFrame(forOpenFrame openFrame: NSRect) -> NSRect {
-        openFrame.offsetBy(dx: -openFrame.width, dy: 0)
+        openFrame.offsetBy(dx: -(openFrame.width + gap), dy: 0)
     }
 
     private func currentOpenFrame() -> NSRect {
         guard let parentWindow else { return drawerWindow.frame }
+        // The content layout rect excludes the title bar and toolbar.
+        let titleBarHeight = max(parentWindow.frame.height - parentWindow.contentLayoutRect.height, 0)
         return Self.openFrame(
             parentFrame: parentWindow.frame,
             contentWidth: contentWidth,
+            topInset: titleBarHeight + Self.verticalMargin,
+            bottomInset: Self.verticalMargin,
             screenVisibleFrame: parentWindow.screen?.visibleFrame ?? .zero
         )
     }
