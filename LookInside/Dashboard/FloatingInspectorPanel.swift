@@ -371,6 +371,35 @@ extension BaseView {
     }
 }
 
+/// A context menu that copies a name as written: the Class and Relation
+/// labels carry zero-width spaces for line breaking, so they are not
+/// selectable and copy through this menu instead.
+@MainActor
+enum DashboardCopyMenu {
+    static func menu(copying text: String) -> NSMenu {
+        let menu = NSMenu()
+        let item = NSMenuItem(
+            title: String(format: NSLocalizedString("Copy text \"%@\"", comment: ""), text),
+            action: #selector(DashboardCopyMenuTarget.copyRepresentedText(_:)),
+            keyEquivalent: ""
+        )
+        item.target = DashboardCopyMenuTarget.shared
+        item.representedObject = text
+        menu.addItem(item)
+        return menu
+    }
+}
+
+final class DashboardCopyMenuTarget: NSObject {
+    @MainActor static let shared = DashboardCopyMenuTarget()
+
+    @objc func copyRepresentedText(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String, !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
 extension TextLabel {
     /// Makes the label wrap onto as many lines as its text needs.
     func configureForWrapping() {

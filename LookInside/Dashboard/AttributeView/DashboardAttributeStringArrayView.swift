@@ -66,8 +66,8 @@ final class DashboardAttributeClassView: DashboardAttributeView {
                 let isFirst = classIndex == 0
                 let nameLabel = TextLabel()
                 nameLabel.configureForWrapping()
-                nameLabel.isSelectable = true
                 nameLabel.attributedStringValue = ClassNameFormatter.attributedString(for: className, fontSize: 11.5, isEmphasized: isFirst)
+                nameLabel.menu = DashboardCopyMenu.menu(copying: className)
                 addSubview(nameLabel)
 
                 let path = imagePath(chainIndex: chainIndex, classIndex: classIndex) ?? ""
@@ -241,8 +241,8 @@ final class DashboardAttributeRelationView: DashboardAttributeView {
             let relation = Self.parse(text)
             let hostLabel = TextLabel()
             hostLabel.configureForWrapping()
-            hostLabel.isSelectable = true
             hostLabel.attributedStringValue = ClassNameFormatter.attributedString(for: relation.hostClassName, fontSize: 11.5, isEmphasized: false)
+            hostLabel.menu = DashboardCopyMenu.menu(copying: relation.hostClassName)
             addSubview(hostLabel)
 
             let arrowView = NSImageView(image: NSImage(

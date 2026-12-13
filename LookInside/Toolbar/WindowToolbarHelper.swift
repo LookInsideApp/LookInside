@@ -36,6 +36,14 @@ final class WindowToolbarHelper: NSObject {
             item.action = #selector(FloatingInspectorToggling.toggleInspectorPanel(_:))
             return item
 
+        case toolbarIdentifierSidebar:
+            let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(identifier))
+            item.label = NSLocalizedString("Sidebar", comment: "Toolbar item that shows or hides the hierarchy sidebar")
+            item.toolTip = NSLocalizedString("Show or hide the sidebar", comment: "")
+            item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: item.label)
+            item.isBordered = true
+            return item
+
         case toolbarIdentifierGestureDebug:
             let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(identifier))
             item.label = NSLocalizedString("Gestures", comment: "")

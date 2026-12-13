@@ -18,6 +18,10 @@ final class DashboardObjectCardView: BaseView {
     private static let tileSpacing: CGFloat = 6
     private static let minimumTileWidth: CGFloat = 88
     private static let actionHeight: CGFloat = 24
+    private static let titleFont = NSFont.systemFont(ofSize: 18, weight: .bold)
+    /// For a class name too long for one line at the title size, so it
+    /// breaks less often and never in the middle of a short name.
+    private static let compactTitleFont = NSFont.systemFont(ofSize: 15, weight: .bold)
 
     private let backgroundView = FloatingGlassBackgroundView(cornerRadius: 22)
     private let thumbnailView = NSImageView()
@@ -49,7 +53,7 @@ final class DashboardObjectCardView: BaseView {
         addSubview(thumbnailView)
 
         titleLabel.configureForWrapping()
-        titleLabel.font = .systemFont(ofSize: 18, weight: .bold)
+        titleLabel.font = Self.titleFont
         titleLabel.textColor = .labelColor
         titleLabel.isSelectable = true
         addSubview(titleLabel)
@@ -233,6 +237,10 @@ final class DashboardObjectCardView: BaseView {
         let textX = padding + Self.thumbnailSize + 12
         let textWidth = max(width - textX - padding, 40)
         var textY = padding
+        let titleFont = Self.fittingTitleFont(for: titleLabel.stringValue, availableWidth: textWidth)
+        if titleLabel.font != titleFont {
+            titleLabel.font = titleFont
+        }
         let titleHeight = titleLabel.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height
         place(titleLabel, NSRect(x: textX, y: textY, width: textWidth, height: titleHeight))
         textY += titleHeight + 5
@@ -284,6 +292,13 @@ final class DashboardObjectCardView: BaseView {
         }
         y += Self.actionHeight + padding
         return y
+    }
+
+    /// The title size when the name fits one line at it, the compact size
+    /// otherwise.
+    static func fittingTitleFont(for title: String, availableWidth: CGFloat) -> NSFont {
+        let singleLineWidth = NSAttributedString(string: title, attributes: [.font: titleFont]).size().width
+        return singleLineWidth <= availableWidth - 4 ? titleFont : compactTitleFont
     }
 
     // MARK: - Actions

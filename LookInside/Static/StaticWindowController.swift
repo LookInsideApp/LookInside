@@ -463,6 +463,7 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
 
     func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
         var identifiers: [NSToolbarItem.Identifier] = [
+            NSToolbarItem.Identifier(toolbarIdentifierSidebar),
             NSToolbarItem.Identifier(toolbarIdentifierReload), NSToolbarItem.Identifier(toolbarIdentifierApp), NSToolbarItem.Identifier(toolbarIdentifierSwiftUIMode),
             NSToolbarItem.Identifier(toolbarIdentifierGestureDebug),
             .flexibleSpace,
@@ -502,6 +503,12 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
         case NSToolbarItem.Identifier(toolbarIdentifierGestureDebug):
             item.target = self
             item.action = #selector(handleGestureDebug)
+        case NSToolbarItem.Identifier(toolbarIdentifierSidebar):
+            item.target = self
+            item.action = #selector(appMenuManagerDidSelectToggleSidebar)
+        case NSToolbarItem.Identifier(toolbarIdentifierInspector):
+            item.target = self
+            item.action = #selector(appMenuManagerDidSelectToggleInspector)
         case NSToolbarItem.Identifier(toolbarIdentifierApp):
             item.target = self
             item.action = #selector(handleApp)
@@ -782,6 +789,14 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
 
     @objc func appMenuManagerDidSelectFilter() {
         viewController.currentHierarchyView()?.activateSearchBar()
+    }
+
+    @objc func appMenuManagerDidSelectToggleSidebar() {
+        viewController.toggleSidebar()
+    }
+
+    @objc func appMenuManagerDidSelectToggleInspector() {
+        viewController.toggleInspectorPanel(nil)
     }
 
     // MARK: - StaticAsyncUpdateManagerDelegate

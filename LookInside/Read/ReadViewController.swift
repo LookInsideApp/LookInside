@@ -153,6 +153,12 @@ final class ReadViewController: BaseViewController, FloatingInspectorToggling {
         hierarchyDataSource.endFocus()
     }
 
+    /// Shows or hides the hierarchy sidebar; the preview re-centres when
+    /// the split view reports the change.
+    func toggleSidebar() {
+        inspectorSplitViewController.toggleSidebar(nil)
+    }
+
     @objc func toggleInspectorPanel(_: Any?) {
         FloatingInspectorPanelLayout.shared.toggleVisibility()
         NSAnimationContext.runAnimationGroup { context in

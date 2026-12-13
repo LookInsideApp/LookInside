@@ -26,6 +26,7 @@ let toolbarIdentifierMessage = "18"
 let toolbarIdentifierSwiftUIMode = "20"
 let toolbarIdentifierGestureDebug = "21"
 let toolbarIdentifierInspector = "22"
+let toolbarIdentifierSidebar = "23"
 
 /// What opened the apps popover.
 enum MenuPopoverAppsListControllerEventSource: Int {
