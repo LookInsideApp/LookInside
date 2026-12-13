@@ -49,9 +49,31 @@ extension DisplayItem {
         return nil
     }
 
+    /// Whether the node is a window-level container — a Mac window or a
+    /// UIWindowScene — whose root view draws all of its pixels. The preview
+    /// gives such a node no picture and no background colour, so folding it
+    /// hides the window, the same on both platforms. A Mac window node still
+    /// carries the root view's screenshots and the window's background
+    /// colour, which drew the whole window on its own plane when folded and
+    /// the root view's pixels a second time when not.
+    func isPixellessWindowContainer() -> Bool {
+        let nodeKind = resolvedNodeKind()
+        return nodeKind == .window || nodeKind == .windowScene
+    }
+
+    /// The colour the node's preview plane shows where no screenshot covers
+    /// it; nil for a window-level container.
+    func previewBackgroundColor() -> NSColor? {
+        isPixellessWindowContainer() ? nil : backgroundColor
+    }
+
     /// The solo screenshot once children that draw something are shown on
-    /// their own; the group screenshot otherwise.
+    /// their own; the group screenshot otherwise; nil for a window-level
+    /// container.
     func appropriateScreenshot() -> NSImage? {
+        if isPixellessWindowContainer() {
+            return nil
+        }
         // A node whose children are all pixelless (layout guides, cells, a
         // view's outer layer) has nothing to exclude, and a leaf view has no
         // solo screenshot at all — asking for one there blanks it out.

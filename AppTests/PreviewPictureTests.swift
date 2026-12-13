@@ -44,9 +44,69 @@ extension HostAppTests {
             return item
         }
 
+        /// A Mac window node as the Server sends it: the root view's
+        /// screenshots, the window's background colour, the root view below.
+        private func macWindowItem(oid: UInt, rootView: DisplayItem) -> DisplayItem {
+            let windowObject = InspectedObject()
+            windowObject.oid = oid
+            windowObject.classChainList = ["NSWindow", "NSResponder", "NSObject"]
+            let item = DisplayItem()
+            item.nodeKind = .window
+            item.windowObject = windowObject
+            item.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+            item.bounds = item.frame
+            item.alpha = 1
+            item.shouldCaptureImage = true
+            item.backgroundColor = NSColor(white: 0.9, alpha: 1)
+            item.groupScreenshot = makingImage()
+            item.soloScreenshot = makingImage()
+            item.subitems = [rootView]
+            return item
+        }
+
         /// What the node's own plane is given to draw.
         private func picture(on node: DisplayItemNode) -> NSImage? {
             node.childNode(withName: "screenshot", recursively: false)?.geometry?.firstMaterial?.diffuse.contents as? NSImage
+        }
+
+        /// Whether the node's own plane draws anything: a picture or a colour
+        /// that is not fully transparent.
+        private func drawsAnything(on node: DisplayItemNode) -> Bool {
+            let contents = node.childNode(withName: "screenshot", recursively: false)?.geometry?.firstMaterial?.diffuse.contents
+            if contents is NSImage {
+                return true
+            }
+            if let color = contents as? NSColor {
+                return color.alphaComponent > 0
+            }
+            return contents != nil
+        }
+
+        /// A Mac window node is a container, as a UIWindowScene is: its root
+        /// view draws every pixel. Folding the window hides it from the
+        /// preview, as folding a scene does, instead of drawing the window
+        /// on a plane of its own.
+        @Test func aMacWindowNodeDrawsNothingOfItsOwn() {
+            let rootView = layerItem(oid: 2)
+            let window = macWindowItem(oid: 1, rootView: rootView)
+            let info = HierarchyInfo()
+            info.displayItems = [window]
+            let file = HierarchyFile()
+            file.hierarchyInfo = info
+            let dataSource = ReadHierarchyDataSource(file: file, preferenceManager: PreferenceManager())
+            let windowNode = DisplayItemNode(dataSource: dataSource)
+            windowNode.displayItem = window
+            let rootViewNode = DisplayItemNode(dataSource: dataSource)
+            rootViewNode.displayItem = rootView
+
+            window.isExpanded = false
+            #expect(window.displayingInHierarchy)
+            #expect(!drawsAnything(on: windowNode), "a folded window draws nothing, as a folded UIWindowScene does")
+
+            window.isExpanded = true
+            #expect(!drawsAnything(on: windowNode), "an unfolded window leaves its pixels to its root view")
+            #expect(drawsAnything(on: rootViewNode), "the root view draws the window's pixels")
+            withExtendedLifetime(dataSource) {}
         }
 
         @Test func aPlaneHoldsItsPictureOnlyWhileItsNodeShows() {

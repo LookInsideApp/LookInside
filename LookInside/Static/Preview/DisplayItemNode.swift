@@ -74,7 +74,7 @@ final class DisplayItemNode: SCNNode, DisplayItemDelegate {
         didSet {
             // Never set the contents to nil: some scenes then render the
             // wrong content.
-            contentPlane.firstMaterial?.diffuse.contents = displayItem?.backgroundColor ?? NSColor.clear
+            contentPlane.firstMaterial?.diffuse.contents = displayItem?.previewBackgroundColor() ?? NSColor.clear
             // Nodes are recycled across renders, so the rendering order has
             // to be recomputed whenever the item changes and not only when
             // the index does.
@@ -293,7 +293,7 @@ final class DisplayItemNode: SCNNode, DisplayItemDelegate {
         if let rep = screenshot?.representations.first {
             assert(CGFloat(Swift.max(rep.pixelsWide, rep.pixelsHigh)) <= CGFloat(PreviewLimits.maximumNodeImageLengthInPixels), "image is too large")
         }
-        let backgroundColor = displayItem?.backgroundColor ?? NSColor.clear
+        let backgroundColor = displayItem?.previewBackgroundColor() ?? NSColor.clear
         // A plane that does not show gets no picture. SceneKit uploads the
         // texture of a plane at opacity 0 all the same, so with every node
         // holding its image the preview cost the decoded size of all of them
