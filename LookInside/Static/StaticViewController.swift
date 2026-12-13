@@ -31,6 +31,11 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     /// the progress bar.
     private let rootView = BaseView()
     private var inspectorSplitViewController: InspectorSplitViewController?
+
+    /// The split view whose sidebar the toolbar's leading items follow.
+    var sidebarSplitView: NSSplitView? {
+        inspectorSplitViewController?.splitView
+    }
     private let rightSplitView = SplitView()
     private let splitTopView = BaseView()
 

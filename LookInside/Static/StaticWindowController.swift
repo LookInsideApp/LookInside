@@ -464,7 +464,10 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
     func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
         var identifiers: [NSToolbarItem.Identifier] = [
             NSToolbarItem.Identifier(toolbarIdentifierSidebar),
-            NSToolbarItem.Identifier(toolbarIdentifierReload), NSToolbarItem.Identifier(toolbarIdentifierApp), NSToolbarItem.Identifier(toolbarIdentifierSwiftUIMode),
+            NSToolbarItem.Identifier(toolbarIdentifierReload), NSToolbarItem.Identifier(toolbarIdentifierApp),
+            // The items above sit over the sidebar, the rest over the preview.
+            NSToolbarItem.Identifier(toolbarIdentifierSidebarTrackingSeparator),
+            NSToolbarItem.Identifier(toolbarIdentifierSwiftUIMode),
             NSToolbarItem.Identifier(toolbarIdentifierGestureDebug),
             .flexibleSpace,
             NSToolbarItem.Identifier(toolbarIdentifierDimension), NSToolbarItem.Identifier(toolbarIdentifierRotation), NSToolbarItem.Identifier(toolbarIdentifierSetting),
@@ -486,6 +489,12 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
         willBeInsertedIntoToolbar _: Bool
     ) -> NSToolbarItem? {
         if let item = toolbarItemsMap[itemIdentifier] {
+            return item
+        }
+        if itemIdentifier == NSToolbarItem.Identifier(toolbarIdentifierSidebarTrackingSeparator) {
+            guard let splitView = viewController.sidebarSplitView else { return nil }
+            let item = NSTrackingSeparatorToolbarItem(identifier: itemIdentifier, splitView: splitView, dividerIndex: 0)
+            toolbarItemsMap[itemIdentifier] = item
             return item
         }
         guard let item = WindowToolbarHelper.shared.makeToolBarItem(

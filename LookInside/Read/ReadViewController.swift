@@ -17,6 +17,11 @@ final class ReadViewController: BaseViewController {
     /// Holds the split view controller's view and, above it, the tips.
     private let rootView = BaseView()
     private let inspectorSplitViewController: InspectorSplitViewController
+
+    /// The split view whose sidebar the toolbar's leading items follow.
+    var sidebarSplitView: NSSplitView {
+        inspectorSplitViewController.splitView
+    }
     private let hierarchyController: ReadHierarchyController
     private let splitRightView = BaseView()
     private let previewController: PreviewController

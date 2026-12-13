@@ -27,6 +27,8 @@ let toolbarIdentifierSwiftUIMode = "20"
 let toolbarIdentifierGestureDebug = "21"
 let toolbarIdentifierInspector = "22"
 let toolbarIdentifierSidebar = "23"
+/// Items before it sit over the hierarchy sidebar and follow its width.
+let toolbarIdentifierSidebarTrackingSeparator = "24"
 
 /// What opened the apps popover.
 enum MenuPopoverAppsListControllerEventSource: Int {
