@@ -150,6 +150,7 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
 
     func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
+            toolbarIdentifierSidebar,
             toolbarIdentifierAppInReadMode,
             NSToolbarItem.Identifier.flexibleSpace.rawValue,
             toolbarIdentifierDimension,
@@ -159,6 +160,7 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
             toolbarIdentifierScale,
             NSToolbarItem.Identifier.flexibleSpace.rawValue,
             toolbarIdentifierMeasure,
+            toolbarIdentifierInspector,
         ].map { NSToolbarItem.Identifier($0) }
     }
 
@@ -188,6 +190,12 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
         } else if identifier == toolbarIdentifierRotation {
             item.target = self
             item.action = #selector(handleFreeRotation)
+        } else if identifier == toolbarIdentifierSidebar {
+            item.target = self
+            item.action = #selector(appMenuManagerDidSelectToggleSidebar)
+        } else if identifier == toolbarIdentifierInspector {
+            item.target = self
+            item.action = #selector(appMenuManagerDidSelectToggleInspector)
         }
         // The toolbar shows icons only, so the label is the tooltip.
         if item.toolTip == nil, !item.label.isEmpty {
@@ -248,6 +256,14 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
 
     @objc func appMenuManagerDidSelectFilter() {
         viewController?.currentHierarchyView()?.activateSearchBar()
+    }
+
+    @objc func appMenuManagerDidSelectToggleSidebar() {
+        viewController?.toggleSidebar()
+    }
+
+    @objc func appMenuManagerDidSelectToggleInspector() {
+        viewController?.toggleInspectorPanel()
     }
 
     private func stepScale(by delta: Double) {

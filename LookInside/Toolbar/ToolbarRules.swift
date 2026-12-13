@@ -25,6 +25,8 @@ let toolbarIdentifierMessage = "18"
 // "19" was Fast Mode, removed in 3.1.1; it is not reused.
 let toolbarIdentifierSwiftUIMode = "20"
 let toolbarIdentifierGestureDebug = "21"
+let toolbarIdentifierInspector = "22"
+let toolbarIdentifierSidebar = "23"
 
 /// What opened the apps popover.
 enum MenuPopoverAppsListControllerEventSource: Int {

@@ -1,0 +1,560 @@
+//
+//  FloatingInspectorTests.swift
+//  LookInsideAppTests
+//
+//  The floating inspector's geometry and text: the card column's width
+//  limits and frame, where the preview centres between the sidebar and the
+//  cards, how a Relation line splits into host and member, and where long
+//  class names may break. Every layout reads and writes its own defaults
+//  suite, never the user's settings.
+//
+
+import AppKit
+import Foundation
+@testable import LookInside
+import Testing
+
+extension HostAppTests {
+    @MainActor
+    struct FloatingInspectorTests {
+        /// Runs `body` with a layout over an empty defaults suite that is
+        /// removed afterwards.
+        private func withScratchLayoutAsync(_ body: (FloatingInspectorPanelLayout) async throws -> Void) async throws {
+            let suiteName = "FloatingInspectorTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suiteName))
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            try await body(FloatingInspectorPanelLayout(defaults: defaults))
+        }
+
+        /// Runs `body` with a layout over an empty defaults suite that is
+        /// removed afterwards.
+        private func withScratchLayout(_ body: (FloatingInspectorPanelLayout, UserDefaults) throws -> Void) throws {
+            let suiteName = "FloatingInspectorTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suiteName))
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            try body(FloatingInspectorPanelLayout(defaults: defaults), defaults)
+        }
+
+        // MARK: - Card column
+
+        @Test("dragging keeps the cards between 260 and the room the preview leaves")
+        func resizeClampsBetweenMinimumAndRoomLeft() throws {
+            try withScratchLayout { layout, defaults in
+                #expect(layout.width == 340)
+
+                layout.resize(by: 1000, containerWidth: 1600, leadingCover: 0)
+                #expect(layout.width == 640, "never wider than the maximum")
+
+                layout.resize(by: -1000, containerWidth: 1600, leadingCover: 0)
+                #expect(layout.width == 260, "never narrower than the minimum")
+
+                // 700 wide: 320 stay for the preview and 20 for the margins.
+                layout.resize(by: 1000, containerWidth: 700, leadingCover: 0)
+                #expect(layout.width == 360)
+
+                #expect(FloatingInspectorPanelLayout(defaults: defaults).width == 360, "the width is remembered")
+            }
+        }
+
+        @Test("the card column keeps 10 pt from the trailing edge and the title bar and reaches the bottom")
+        func panelFrameKeepsMarginsAndReachesBottom() throws {
+            try withScratchLayout { layout, _ in
+                let frame = layout.panelFrame(inBounds: CGRect(x: 0, y: 0, width: 1200, height: 800), topInset: 52, leadingCover: 0)
+                #expect(frame == CGRect(x: 850, y: 62, width: 350, height: 738))
+                #expect(layout.trailingObstructionWidth(containerWidth: 1200, leadingCover: 0) == 360)
+            }
+        }
+
+        @Test("a hidden card column sits past the trailing edge and covers nothing")
+        func hiddenPanelSitsPastTrailingEdge() throws {
+            try withScratchLayout { layout, defaults in
+                layout.toggleVisibility()
+
+                let frame = layout.panelFrame(inBounds: CGRect(x: 0, y: 0, width: 1200, height: 800), topInset: 52, leadingCover: 0)
+                #expect(frame.minX == 1210)
+                #expect(layout.trailingObstructionWidth(containerWidth: 1200, leadingCover: 0) == 0)
+                #expect(FloatingInspectorPanelLayout(defaults: defaults).isVisible == false, "the choice is remembered")
+            }
+        }
+
+        @Test("dragging leaves the preview its room beside the sidebar")
+        func resizeLeavesThePreviewItsRoomBesideTheSidebar() throws {
+            try withScratchLayout { layout, _ in
+                // 1200 wide, 350 under the sidebar: 320 for the preview and
+                // 20 for the margins leave 510.
+                layout.resize(by: 1000, containerWidth: 1200, leadingCover: 350)
+                #expect(layout.width == 510)
+            }
+        }
+
+        @Test("too little room narrows the cards for now and keeps their width for later")
+        func shrinkingRoomNarrowsTheCardsWithoutForgettingTheirWidth() throws {
+            try withScratchLayout { layout, _ in
+                layout.resize(by: 1000, containerWidth: 2000, leadingCover: 0)
+                #expect(layout.width == 640)
+
+                // 1000 wide, 350 under the sidebar: 310 left for the cards.
+                let narrowBounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+                #expect(layout.panelFrame(inBounds: narrowBounds, topInset: 52, leadingCover: 350) == CGRect(x: 680, y: 62, width: 320, height: 738))
+                #expect(layout.trailingObstructionWidth(containerWidth: 1000, leadingCover: 350) == 330)
+                #expect(layout.width == 640, "the remembered width stays")
+
+                let wideBounds = CGRect(x: 0, y: 0, width: 2000, height: 800)
+                #expect(layout.panelFrame(inBounds: wideBounds, topInset: 52, leadingCover: 0).width == 650)
+            }
+        }
+
+        @Test("dragging wider while the cards are narrowed for now keeps their remembered width")
+        func draggingWiderWhileNarrowedKeepsTheRememberedWidth() throws {
+            try withScratchLayout { layout, _ in
+                layout.resize(by: 1000, containerWidth: 2000, leadingCover: 0)
+                #expect(layout.width == 640)
+
+                // Shown at 310 beside a 350 sidebar in 1000: already as wide
+                // as the room allows.
+                layout.resize(by: 50, containerWidth: 1000, leadingCover: 350)
+                #expect(layout.width == 640, "a drag that changes nothing on screen keeps the width")
+
+                layout.resize(by: -20, containerWidth: 1000, leadingCover: 350)
+                #expect(layout.width == 290, "a narrower drag starts from what is shown")
+            }
+        }
+
+        @Test("hiding the cards takes the keys from a field inside them")
+        func hidingTheCardsTakesTheKeysFromTheirSearchField() throws {
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+            let cardsView = NSView(frame: CGRect(x: 200, y: 0, width: 200, height: 300))
+            let searchField = NSSearchField(frame: CGRect(x: 10, y: 10, width: 180, height: 22))
+            cardsView.addSubview(searchField)
+            let otherField = NSTextField(frame: CGRect(x: 10, y: 10, width: 180, height: 22))
+            let contentView = try #require(window.contentView)
+            contentView.addSubview(cardsView)
+            contentView.addSubview(otherField)
+
+            window.makeFirstResponder(otherField)
+            window.resignFirstResponder(ifWithin: cardsView)
+            #expect((window.firstResponder as? NSView)?.isDescendant(of: otherField) == true, "a field elsewhere keeps the keys")
+
+            window.makeFirstResponder(searchField)
+            #expect((window.firstResponder as? NSView)?.isDescendant(of: cardsView) == true)
+            window.resignFirstResponder(ifWithin: cardsView)
+            #expect(window.firstResponder === window)
+        }
+
+        // MARK: - Preview
+
+        @Test("with no sidebar the preview spans as before the floating cards")
+        func previewSpanMatchesOldFormulaWithoutSidebar() {
+            // Before: right-aligned, as wide as the content view plus the
+            // 230 the 260-wide dashboard covered less its inset and 20.
+            let span = PreviewController.previewSpan(contentWidth: 1000, leadingCover: 0, trailingCover: 230)
+            #expect(span.originX == -230)
+            #expect(span.width == 1230)
+        }
+
+        @Test("the preview centres between the sidebar and the cards and still covers the whole view")
+        func previewSpanCentresBetweenSidebarAndCards() {
+            // Visible between 300 and 1200 - 330 = 870, so centred on 585.
+            let span = PreviewController.previewSpan(contentWidth: 1200, leadingCover: 300, trailingCover: 330)
+            #expect(span.originX + span.width / 2 == 585)
+            #expect(span.originX <= 0)
+            #expect(span.originX + span.width >= 1200)
+        }
+
+        // MARK: - Relation
+
+        @Test("an ivar reference splits into the host class and the member")
+        func relationParseSplitsHostAndMember() {
+            let relation = DashboardAttributeRelationView.parse("(MyApp.SettingsViewController *) -> _saveButton")
+            #expect(relation.hostClassName == "MyApp.SettingsViewController")
+            #expect(relation.memberName == "_saveButton")
+            #expect(relation.isControllerView == false)
+        }
+
+        @Test("a controller's view reference is marked as such")
+        func relationParseMarksControllerView() {
+            let relation = DashboardAttributeRelationView.parse("(UINavigationController *).view")
+            #expect(relation.hostClassName == "UINavigationController")
+            #expect(relation.memberName == "view")
+            #expect(relation.isControllerView)
+        }
+
+        @Test(
+            "a property other than a controller's view is shown as a member",
+            arguments: [
+                ("(NSButton *).cell", "NSButton", "cell"),
+                ("(NSWindowController *).window", "NSWindowController", "window"),
+            ]
+        )
+        func relationParseTreatsOtherPropertiesAsMembers(text: String, hostClassName: String, memberName: String) {
+            let relation = DashboardAttributeRelationView.parse(text)
+            #expect(relation.hostClassName == hostClassName)
+            #expect(relation.memberName == memberName)
+            #expect(relation.isControllerView == false, "only `.view` makes the object the host's view")
+        }
+
+        @Test("text in no known form is kept whole as the host")
+        func relationParseKeepsUnknownTextWhole() {
+            let relation = DashboardAttributeRelationView.parse("retained by an autorelease pool")
+            #expect(relation.hostClassName == "retained by an autorelease pool")
+            #expect(relation.memberName.isEmpty)
+            #expect(relation.isControllerView == false)
+        }
+
+        // MARK: - Dashboard
+
+        private func layerItem(oid: UInt) -> DisplayItem {
+            let layerObject = InspectedObject()
+            layerObject.oid = oid
+            layerObject.classChainList = ["CALayer", "NSObject"]
+            let item = DisplayItem()
+            item.nodeKind = .layer
+            item.layerObject = layerObject
+            item.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+            item.bounds = item.frame
+            item.alpha = 1
+            let group = AttributesGroup()
+            group.identifier = AttributesGroup.Identifier.class
+            group.attrSections = []
+            item.attributesGroupList = [group]
+            return item
+        }
+
+        /// A read-mode data source over `items`, with preferences of its own.
+        private func readDataSource(_ items: [DisplayItem]) -> ReadHierarchyDataSource {
+            let hierarchyInfo = HierarchyInfo()
+            hierarchyInfo.displayItems = items
+            let file = HierarchyFile()
+            file.hierarchyInfo = hierarchyInfo
+            return ReadHierarchyDataSource(file: file, preferenceManager: PreferenceManager())
+        }
+
+        private func firstSubview<ViewType: NSView>(of type: ViewType.Type, in view: NSView) -> ViewType? {
+            for subview in view.subviews {
+                if let match = subview as? ViewType {
+                    return match
+                }
+                if let match = firstSubview(of: type, in: subview) {
+                    return match
+                }
+            }
+            return nil
+        }
+
+        private func labelTexts(in view: NSView) -> [String] {
+            view.subviews.flatMap { subview -> [String] in
+                guard !subview.isHidden else { return [] }
+                let own = (subview as? NSTextField).map { [$0.stringValue] } ?? []
+                return own + labelTexts(in: subview)
+            }
+        }
+
+        @Test("the object card stays hidden while the attribute search shows its results")
+        func objectCardStaysHiddenWhileSearchingAttributes() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            // The selection renders on a later main-queue turn.
+            #expect(await waitUntil { !objectCard.isHidden && labelTexts(in: objectCard).contains("CALayer") })
+
+            let header = try #require(firstSubview(of: DashboardHeaderView.self, in: dashboard.view))
+            header.isActive = true
+            #expect(objectCard.isHidden)
+
+            // A refresh or a section shown elsewhere reloads the cards.
+            dashboard.reloadCurrentDisplayItem()
+            #expect(objectCard.isHidden, "the card would cover the first search results")
+            header.isActive = false
+            #expect(!objectCard.isHidden)
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card follows a node taken out of the preview elsewhere")
+        func objectCardFollowsPreviewRemovalMadeElsewhere() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            // The selection renders on a later main-queue turn.
+            #expect(await waitUntil { !objectCard.isHidden && labelTexts(in: objectCard).contains("CALayer") })
+            let notInPreview = NSLocalizedString("Not in Preview", comment: "")
+            let wasOutOfPreview = item.noPreview
+            #expect(labelTexts(in: objectCard).contains(notInPreview) == wasOutOfPreview)
+
+            // As the hierarchy's and the preview's context menus do.
+            item.noPreview = !wasOutOfPreview
+            dataSource.itemDidChangeNoPreview.send()
+            #expect(await waitUntil { labelTexts(in: objectCard).contains(notInPreview) == !wasOutOfPreview })
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card shows for a node that has no attribute groups yet")
+        func objectCardShowsForANodeWithoutAttributeGroups() async throws {
+            let item = layerItem(oid: 1)
+            item.attributesGroupList = nil
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            #expect(!objectCard.isHiddenOrHasHiddenAncestor, "the card does not depend on the attribute groups")
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card's thumbnail follows the node being expanded or collapsed")
+        func objectCardThumbnailFollowsExpansion() async throws {
+            let child = layerItem(oid: 2)
+            child.shouldCaptureImage = true
+            child.groupScreenshot = NSImage(size: NSSize(width: 4, height: 4))
+            let item = layerItem(oid: 1)
+            item.subitems = [child]
+            item.shouldCaptureImage = true
+            item.groupScreenshot = NSImage(size: NSSize(width: 4, height: 4))
+            item.soloScreenshot = NSImage(size: NSSize(width: 4, height: 4))
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            let thumbnail = try #require(firstSubview(of: NSImageView.self, in: objectCard))
+            let screenshotBefore = item.appropriateScreenshot()
+            #expect(thumbnail.image === screenshotBefore)
+
+            if item.isExpanded {
+                dataSource.collapse(item)
+            } else {
+                dataSource.expand(item)
+            }
+            let screenshotAfter = try #require(item.appropriateScreenshot())
+            try #require(screenshotAfter !== screenshotBefore, "expanding switches between the group and the solo screenshot")
+            #expect(await waitUntil { thumbnail.image === screenshotAfter })
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("deleting the last character of the attribute search keeps the field's keys")
+        func deletingTheLastCharacterKeepsTheSearchFieldFocused() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 360, height: 800), styleMask: [.titled], backing: .buffered, defer: true)
+            window.contentViewController = dashboard
+            dataSource.selectedItem = item
+            let header = try #require(firstSubview(of: DashboardHeaderView.self, in: dashboard.view))
+            let searchField = try #require(firstSubview(of: NSSearchField.self, in: header))
+            window.makeFirstResponder(searchField)
+            let fieldEditor = try #require(searchField.currentEditor() as? NSTextView)
+
+            fieldEditor.insertText("fra", replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(header.isActive)
+            for _ in 0 ..< 3 {
+                fieldEditor.deleteBackward(nil)
+            }
+            #expect(searchField.stringValue.isEmpty)
+            #expect((window.firstResponder as? NSView)?.isDescendant(of: searchField) == true, "the next key would go to the window")
+
+            fieldEditor.insertText("b", replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(header.isActive, "typing again searches again")
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card shows unusable geometry without crashing")
+        func objectCardSurvivesUnusableGeometry() async throws {
+            let item = layerItem(oid: 1)
+            // A malformed or imported file can carry these; the Server
+            // filters them, a file need not.
+            item.frame = CGRect(x: CGFloat.infinity, y: 1e300, width: CGFloat.infinity, height: 12)
+            item.alpha = Float.nan
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            #expect(labelTexts(in: objectCard).contains("— × 12"))
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card's Preview button works in a read window")
+        func previewButtonWorksInReadWindows() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            let previewTitle = NSLocalizedString("Preview", comment: "")
+            let previewButton = try #require(buttons(in: objectCard).first { $0.title == previewTitle })
+            // The hierarchy's context menu takes a node out of a file's
+            // preview too.
+            #expect(previewButton.isEnabled)
+            withExtendedLifetime(dataSource) {}
+        }
+
+        private func buttons(in view: NSView) -> [NSButton] {
+            view.subviews.flatMap { subview -> [NSButton] in
+                ((subview as? NSButton).map { [$0] } ?? []) + buttons(in: subview)
+            }
+        }
+
+        @Test("leaving the attribute search field ends the search, so the preview takes clicks again")
+        func leavingTheSearchFieldEndsTheAttributeSearch() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let header = try #require(firstSubview(of: DashboardHeaderView.self, in: dashboard.view))
+            let searchField = try #require(firstSubview(of: NSSearchField.self, in: header))
+
+            searchField.stringValue = "frame"
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: searchField)
+            #expect(header.isActive)
+            #expect(dataSource.shouldAvoidChangingPreviewSelectionDueToDashboardSearch)
+
+            // A click in the preview takes the focus from the field.
+            NotificationCenter.default.post(name: NSControl.textDidEndEditingNotification, object: searchField)
+            #expect(!header.isActive)
+            #expect(await waitUntil { !dataSource.shouldAvoidChangingPreviewSelectionDueToDashboardSearch }, "the preview would ignore every click")
+            withExtendedLifetime(dataSource) {}
+        }
+
+        // MARK: - Windows
+
+        /// A read window over one node, in a window that is never ordered in.
+        private func readWindow(panelLayout: FloatingInspectorPanelLayout) -> (window: NSWindow, viewController: ReadViewController) {
+            let hierarchyInfo = HierarchyInfo()
+            hierarchyInfo.displayItems = [layerItem(oid: 1)]
+            let file = HierarchyFile()
+            file.hierarchyInfo = hierarchyInfo
+            let viewController = ReadViewController(file: file, preferenceManager: PreferenceManager(), panelLayout: panelLayout)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+            window.contentViewController = viewController
+            window.layoutIfNeeded()
+            return (window, viewController)
+        }
+
+        @Test("hiding the cards in one window takes the keys from the cards in every window")
+        func hidingTheCardsTakesTheKeysInEveryWindow() async throws {
+            try await withScratchLayoutAsync { panelLayout in
+                let first = readWindow(panelLayout: panelLayout)
+                let second = readWindow(panelLayout: panelLayout)
+                let secondSearchField = try #require(firstSubview(of: DashboardHeaderView.self, in: second.viewController.view).flatMap { firstSubview(of: NSSearchField.self, in: $0) })
+                second.window.makeFirstResponder(secondSearchField)
+                #expect((second.window.firstResponder as? NSView)?.isDescendant(of: secondSearchField) == true)
+
+                first.viewController.toggleInspectorPanel()
+                #expect(!panelLayout.isVisible)
+                #expect(await waitUntil { (second.window.firstResponder as? NSView)?.isDescendant(of: secondSearchField) != true })
+                withExtendedLifetime((first, second)) {}
+            }
+        }
+
+        // MARK: - Sidebar
+
+        @available(macOS 26, *)
+        @Test("focusing a node clears and disables the sidebar's filter field")
+        func focusingClearsAndDisablesTheSidebarFilter() async throws {
+            let child = layerItem(oid: 2)
+            let root = layerItem(oid: 1)
+            root.subitems = [child]
+            let dataSource = readDataSource([root])
+            let hierarchyController = ReadHierarchyController(dataSource: dataSource)
+            let splitViewController = InspectorSplitViewController(hierarchyController: hierarchyController, contentView: NSView())
+            // Never ordered in: the split view controller stores the sidebar
+            // width only after it appears.
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+            window.contentViewController = splitViewController
+            window.layoutIfNeeded()
+            let accessory = try #require(splitViewController.splitViewItems.first?.bottomAlignedAccessoryViewControllers.first)
+            let searchField = try #require(firstSubview(of: NSSearchField.self, in: accessory.view) ?? (accessory.view as? NSSearchField))
+
+            searchField.stringValue = "CALayer"
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: searchField)
+            dataSource.focus(child)
+            #expect(dataSource.state == .focus)
+
+            #expect(searchField.stringValue.isEmpty, "the filter text would end the focus once cleared")
+            #expect(!searchField.isEnabled, "typing would switch from focus to search")
+            // The filter runs 0.5 s after the last change.
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(dataSource.state == .focus, "clearing the field must not end the focus")
+            withExtendedLifetime((window, hierarchyController)) {}
+        }
+
+        @available(macOS 26, *)
+        @Test("the Filter command shows a collapsed sidebar and its filter field")
+        func filterCommandRevealsACollapsedSidebar() async throws {
+            let dataSource = readDataSource([layerItem(oid: 1)])
+            let hierarchyController = ReadHierarchyController(dataSource: dataSource)
+            let splitViewController = InspectorSplitViewController(hierarchyController: hierarchyController, contentView: NSView())
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+            window.contentViewController = splitViewController
+            window.layoutIfNeeded()
+            let sidebarItem = try #require(splitViewController.splitViewItems.first)
+            let accessory = try #require(sidebarItem.bottomAlignedAccessoryViewControllers.first)
+            let searchField = try #require(firstSubview(of: NSSearchField.self, in: accessory.view) ?? (accessory.view as? NSSearchField))
+            sidebarItem.isCollapsed = true
+
+            hierarchyController.hierarchyView.activateSearchBar()
+            #expect(!sidebarItem.isCollapsed)
+            #expect((window.firstResponder as? NSView)?.isDescendant(of: searchField) == true)
+            withExtendedLifetime((window, hierarchyController)) {}
+        }
+
+        @available(macOS 26, *)
+        @Test("the focus tip centres on the content once the sidebar is collapsed")
+        func focusTipIgnoresACollapsedSidebar() async throws {
+            let child = layerItem(oid: 2)
+            let root = layerItem(oid: 1)
+            root.subitems = [child]
+            let hierarchyInfo = HierarchyInfo()
+            hierarchyInfo.displayItems = [root]
+            let file = HierarchyFile()
+            file.hierarchyInfo = hierarchyInfo
+            let readViewController = ReadViewController(file: file, preferenceManager: PreferenceManager())
+            // Never ordered in, so nothing stores the sidebar width.
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+            window.contentViewController = readViewController
+            window.layoutIfNeeded()
+            let splitViewController = try #require(readViewController.children.compactMap { $0 as? InspectorSplitViewController }.first)
+            let sidebarItem = try #require(splitViewController.splitViewItems.first)
+
+            // A collapsed sidebar's view keeps its width.
+            sidebarItem.isCollapsed = true
+            readViewController.hierarchyDataSource.focus(child)
+            let focusTip = try #require(firstSubview(of: YellowTipsView.self, in: readViewController.view))
+            #expect(await waitUntil { !focusTip.isHidden })
+            readViewController.view.needsLayout = true
+            readViewController.view.layoutSubtreeIfNeeded()
+
+            let contentWidth = readViewController.view.bounds.width
+            let cardsWidth = FloatingInspectorPanelLayout.shared.trailingObstructionWidth(containerWidth: contentWidth, leadingCover: 0)
+            #expect(abs(focusTip.frame.midX - (contentWidth - cardsWidth) / 2) < 1)
+            withExtendedLifetime(window) {}
+        }
+
+        // MARK: - Class names
+
+        @Test("a class name may break only after a dot, an angle bracket or a comma")
+        func classNameBreaksOnlyAfterDotAngleComma() {
+            let formatted = ClassNameFormatter.attributedString(for: "Swift.Array<MyApp.Item, Swift.Int>", fontSize: 12, isEmphasized: true)
+            #expect(formatted.string == "Swift.\u{200B}Array<\u{200B}MyApp.\u{200B}Item,\u{200B} Swift.\u{200B}Int>")
+        }
+
+        @Test("a title too long for one line at 18 pt drops to 15 pt")
+        func longTitleUsesCompactFont() {
+            let shortTitle = DashboardObjectCardView.fittingTitleFont(for: "UIView", availableWidth: 200)
+            let longTitle = DashboardObjectCardView.fittingTitleFont(for: "UIEditingOverlayGestureView", availableWidth: 200)
+            #expect(shortTitle.pointSize == 18)
+            #expect(longTitle.pointSize == 15)
+        }
+    }
+}

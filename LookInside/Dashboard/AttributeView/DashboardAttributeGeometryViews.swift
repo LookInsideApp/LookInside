@@ -30,7 +30,7 @@ class DashboardAttributeFieldsView: DashboardAttributeView, NSTextFieldDelegate 
             view.title = title
             view.viewStyle = .horizontal
             view.textFieldView.textField.delegate = self
-            view.textFieldView.backgroundColorName = "DashboardCardValueBGColor"
+            view.textFieldView.applyDashboardValueStyle()
             addSubview(view)
             return view
         }
@@ -127,7 +127,7 @@ class DashboardAttributeFieldsView: DashboardAttributeView, NSTextFieldDelegate 
 
     override func dashboardViewControllerDidChange() {
         for view in inputViews {
-            view.textFieldView.backgroundColorName = "DashboardCardValueBGColor"
+            view.textFieldView.applyDashboardValueStyle()
         }
     }
 }

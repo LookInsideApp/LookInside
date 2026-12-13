@@ -53,7 +53,7 @@ final class DashboardAttributeRowsCountView: DashboardAttributeView {
             let view = NumberInputView()
             view.textFieldView.textField.isEditable = false
             view.viewStyle = .horizontal
-            view.textFieldView.backgroundColorName = "DashboardCardValueBGColor"
+            view.textFieldView.applyDashboardValueStyle()
             addSubview(view)
             inputViews.append(view)
         }
@@ -66,7 +66,7 @@ final class DashboardAttributeRowsCountView: DashboardAttributeView {
 
     override func dashboardViewControllerDidChange() {
         for view in inputViews {
-            view.textFieldView.backgroundColorName = "DashboardCardValueBGColor"
+            view.textFieldView.applyDashboardValueStyle()
         }
     }
 }
@@ -82,7 +82,7 @@ final class DashboardAttributeShadowView: DashboardAttributeView {
     required init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         colorContainerView.layer?.cornerRadius = DashboardMetrics.cardControlCornerRadius
-        colorContainerView.backgroundColorName = "DashboardCardValueBGColor"
+        colorContainerView.applyDashboardValueStyle()
         addSubview(colorContainerView)
 
         colorContainerView.layer?.addSublayer(colorIndicatorLayer)

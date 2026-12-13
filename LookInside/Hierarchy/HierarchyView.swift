@@ -36,6 +36,11 @@ private final class HierarchyDebouncer {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+
     deinit {
         pending?.cancel()
     }
@@ -84,6 +89,40 @@ class HierarchyView: BaseView {
     private let searchDebouncer = HierarchyDebouncer(delay: 0.5)
     private let guidesDebouncer = HierarchyDebouncer(delay: 0.75)
 
+    /// Set when the filter field lives outside the view, in the sidebar's
+    /// bottom bar (macOS 26 and later): the view hides its own field and
+    /// filters on the text `setFilterText(_:)` hands it.
+    var usesExternalFilterField = false {
+        didSet {
+            searchTextFieldView.isHidden = usesExternalFilterField || dataSource.state == .focus
+            needsLayout = true
+        }
+    }
+
+    /// Focuses the outside filter field; called by `activateSearchBar()`
+    /// when `usesExternalFilterField` is set.
+    var externalFilterFieldActivation: (() -> Void)?
+
+    /// Called first by `activateSearchBar()`, so whatever holds the view can
+    /// show it (a collapsed sidebar) before a filter field takes the keys.
+    var filterFieldWillActivate: (() -> Void)?
+
+    /// Called with whether the outside filter field takes input, at once
+    /// when set and then on every change: not while the hierarchy is
+    /// focusing, so it is never in both states at once. The field's owner
+    /// clears and disables the field when told false, as the view hides its
+    /// own field.
+    var externalFilterFieldAvailabilityDidChange: ((Bool) -> Void)? {
+        didSet {
+            externalFilterFieldAvailabilityDidChange?(dataSource.state != .focus)
+        }
+    }
+
+    /// Cleared in a system sidebar, which draws its own glass.
+    var drawsOwnBackground = true {
+        didSet { backgroundEffectView.isHidden = !drawsOwnBackground }
+    }
+
     init(dataSource: HierarchyDataSource) {
         self.dataSource = dataSource
         tableView = TableView()
@@ -125,10 +164,14 @@ class HierarchyView: BaseView {
     override func layout() {
         super.layout()
         HierarchyFrameLayout(backgroundEffectView).fullFrame()
-        HierarchyFrameLayout(searchTextFieldView).fullWidth().height(25).bottom(0)
+        if usesExternalFilterField {
+            HierarchyFrameLayout(tableView).fullFrame()
+        } else {
+            HierarchyFrameLayout(searchTextFieldView).fullWidth().height(25).bottom(0)
 
-        HierarchyFrameLayout(tableView).fullFrame().y(searchTextFieldView.frame.minY)
-        HierarchyFrameLayout(tableView).fullFrame().toMaxY(searchTextFieldView.frame.minY)
+            HierarchyFrameLayout(tableView).fullFrame().y(searchTextFieldView.frame.minY)
+            HierarchyFrameLayout(tableView).fullFrame().toMaxY(searchTextFieldView.frame.minY)
+        }
 
         HierarchyFrameLayout(guidesShapeLayer).frame(.zero)
 
@@ -153,6 +196,11 @@ class HierarchyView: BaseView {
 
     /// 激活搜索框
     func activateSearchBar() {
+        filterFieldWillActivate?()
+        if usesExternalFilterField {
+            externalFilterFieldActivation?()
+            return
+        }
         searchTextFieldView.textField.becomeFirstResponder()
     }
 
@@ -249,11 +297,17 @@ class HierarchyView: BaseView {
             // Hide the filter while focusing, so the hierarchy is never in
             // both states at once.
             let isFocus = dataSource.state == .focus
-            searchTextFieldView.isHidden = isFocus
+            searchTextFieldView.isHidden = isFocus || usesExternalFilterField
+            if isFocus {
+                // A filter typed just before would otherwise run on the
+                // cleared text and end the focus.
+                searchDebouncer.cancel()
+            }
             if isFocus, !searchTextFieldView.textField.stringValue.isEmpty {
                 searchTextFieldView.textField.stringValue = ""
                 window?.makeFirstResponder(nil)
             }
+            externalFilterFieldAvailabilityDidChange?(!isFocus)
         })
         self.observations = observations
     }
@@ -283,6 +337,18 @@ class HierarchyView: BaseView {
             needsLayout = true
         } else {
             emptyDataLabel?.isHidden = true
+        }
+    }
+
+    /// Filters on `text` from the outside filter field, 0.5 s after the last
+    /// change, as typing into the view's own field does.
+    func setFilterText(_ text: String) {
+        // Clearing the outside field as focusing starts must not end the
+        // focus 0.5 s later.
+        guard dataSource.state != .focus else { return }
+        searchTextFieldView.textField.stringValue = text
+        searchDebouncer.schedule { [weak self] in
+            self?.deliverSearchString()
         }
     }
 

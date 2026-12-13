@@ -28,6 +28,8 @@ protocol AppMenuManagerDelegate: NSObjectProtocol {
     @objc(appMenuManagerDidSelectExpansionIndex:)
     optional func appMenuManagerDidSelectExpansionIndex(_ index: UInt)
     @objc optional func appMenuManagerDidSelectFilter()
+    @objc optional func appMenuManagerDidSelectToggleSidebar()
+    @objc optional func appMenuManagerDidSelectToggleInspector()
 
     @objc optional func appMenuManagerDidSelectExport()
     @objc optional func appMenuManagerDidSelectOpenInNewWindow()
@@ -60,6 +62,8 @@ final class AppMenuManager: NSObject, NSMenuDelegate {
         static let increaseInterspace = 26
         static let expansion = 27
         static let filter = 28
+        static let toggleSidebar = 29
+        static let toggleInspector = 30
         static let openInNewWindow = 31
         static let export = 32
         static let newInspection = 33
@@ -87,6 +91,8 @@ final class AppMenuManager: NSObject, NSMenuDelegate {
         Tag.export: #selector(AppMenuManagerDelegate.appMenuManagerDidSelectExport),
         Tag.openInNewWindow: #selector(AppMenuManagerDelegate.appMenuManagerDidSelectOpenInNewWindow),
         Tag.filter: #selector(AppMenuManagerDelegate.appMenuManagerDidSelectFilter),
+        Tag.toggleSidebar: #selector(AppMenuManagerDelegate.appMenuManagerDidSelectToggleSidebar),
+        Tag.toggleInspector: #selector(AppMenuManagerDelegate.appMenuManagerDidSelectToggleInspector),
     ]
 
     private var recentDocumentsMenu: NSMenu?
@@ -215,6 +221,21 @@ final class AppMenuManager: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         menu.delegate = self
         menu.addItem(delegatingItem(NSLocalizedString("Reload", comment: ""), key: "r", tag: Tag.reload))
+        menu.addItem(.separator())
+        menu.addItem(item(
+            NSLocalizedString("Show or Hide Sidebar", comment: "View menu: shows or hides the hierarchy sidebar"),
+            action: #selector(handleDelegateItem(_:)),
+            key: "s",
+            modifiers: [.command, .control],
+            tag: Tag.toggleSidebar
+        ))
+        menu.addItem(item(
+            NSLocalizedString("Show or Hide Inspector", comment: "View menu: shows or hides the floating inspector"),
+            action: #selector(handleDelegateItem(_:)),
+            key: "i",
+            modifiers: [.command, .control],
+            tag: Tag.toggleInspector
+        ))
         menu.addItem(.separator())
         menu.addItem(delegatingItem(NSLocalizedString("Filter", comment: ""), key: "f", tag: Tag.filter))
         menu.addItem(.separator())
