@@ -56,7 +56,24 @@ final class DashboardSectionView: BaseView {
     }
 
     var manageState: DashboardSectionManageState = .none {
-        didSet { renderManageState() }
+        didSet {
+            renderManageState()
+            if manageState != oldValue {
+                // The button narrows the content, which can wrap a row and
+                // change the section's height.
+                invalidateEnclosingLayout()
+            }
+        }
+    }
+
+    /// Asks every view above to lay out again, so the card re-measures its
+    /// height and the column moves the cards below it.
+    private func invalidateEnclosingLayout() {
+        var view: NSView? = self
+        while let current = view {
+            current.needsLayout = true
+            view = current.superview
+        }
     }
 
     // MARK: - Layout
