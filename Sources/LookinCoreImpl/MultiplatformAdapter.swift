@@ -112,7 +112,7 @@
                         // scene.keyWindow (iOS 15+).
                         if #available(iOS 15.0, tvOS 15.0, macCatalyst 15.0, *) {
                             if let sceneKeyWindow = windowScene.keyWindow, !windows.contains(sceneKeyWindow) {
-                                if !NSStringFromClass(objCClass(of: sceneKeyWindow)).contains("HUD") {
+                                if !NSStringFromClass(objectiveCClass(of: sceneKeyWindow)).contains("HUD") {
                                     windows.add(sceneKeyWindow)
                                 }
                             }
@@ -201,13 +201,6 @@
         /// `+isiPad`'s dispatch_once value; a global `let` is initialized once,
         /// thread-safely, on first use.
         private let cachedIsPad: Bool = UIDevice.current.model.hasPrefix("iPad")
-
-        /// `[object class]`, not `type(of:)`: for a KVO-observed object the
-        /// former is the original class.
-        private func objCClass(of object: NSObject) -> AnyClass {
-            object.perform(NSSelectorFromString("class"))
-                .map { $0.takeUnretainedValue() as! AnyClass } ?? type(of: object)
-        }
     #endif
 
     #if os(visionOS) || targetEnvironment(macCatalyst)
