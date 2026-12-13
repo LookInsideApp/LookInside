@@ -152,6 +152,8 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
         [
             toolbarIdentifierSidebar,
             toolbarIdentifierAppInReadMode,
+            // The items above sit over the sidebar, the rest over the preview.
+            toolbarIdentifierSidebarTrackingSeparator,
             NSToolbarItem.Identifier.flexibleSpace.rawValue,
             toolbarIdentifierDimension,
             toolbarIdentifierRotation,
@@ -175,6 +177,12 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
         }
         let helper = WindowToolbarHelper.shared
         let item: NSToolbarItem?
+        if identifier == toolbarIdentifierSidebarTrackingSeparator {
+            guard let splitView = viewController?.sidebarSplitView else { return nil }
+            let separator = NSTrackingSeparatorToolbarItem(identifier: itemIdentifier, splitView: splitView, dividerIndex: 0)
+            toolbarItemsMap[identifier] = separator
+            return separator
+        }
         if identifier == toolbarIdentifierAppInReadMode {
             item = helper.makeAppInReadModeItem(with: viewController?.hierarchyDataSource.rawHierarchyInfo?.appInfo)
         } else {
