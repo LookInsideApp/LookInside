@@ -530,7 +530,7 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardSec
         )
         controller.delegate = self
         sectionDrawerController = controller
-        sectionViews.forEach { $0.manageState = .canRemove }
+        setSectionManageButtonsVisible(true)
         renderSectionDrawer()
         controller.open(beside: window)
     }
@@ -550,9 +550,13 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardSec
     func dashboardSectionDrawerControllerDidClose(_ controller: DashboardSectionDrawerController) {
         guard controller === sectionDrawerController else { return }
         sectionDrawerController = nil
-        sectionViews.forEach { $0.manageState = .none }
+        setSectionManageButtonsVisible(false)
         setHoverControlsVisible(false)
-        needsLayout = true
+    }
+
+    /// Shows or hides the remove buttons on the card's sections.
+    func setSectionManageButtonsVisible(_ isVisible: Bool) {
+        sectionViews.forEach { $0.manageState = isVisible ? .canRemove : .none }
     }
 
     private func shouldShowDetailButton(group: AttributesGroup.Identifier?) -> Bool {

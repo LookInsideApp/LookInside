@@ -436,6 +436,74 @@ extension HostAppTests {
             #expect(sectionViews.allSatisfy { !$0.isHidden })
         }
 
+        @Test("showing the remove buttons lays the cards out again at once, as they can wrap a row")
+        func showingRemoveButtonsRelaysTheCards() async throws {
+            // A section of two attributes, shown as two checkboxes. Read only:
+            // the card shows a section only when the user's settings do.
+            let specialGroups: Set<AttributesGroup.Identifier> = [.class, .relation]
+            let candidates = DashboardBlueprint.groupIdentifiers.filter { !specialGroups.contains($0) }.flatMap { group in
+                (DashboardBlueprint.sectionIdentifiers(in: group) ?? []).map { (group, $0) }
+            }
+            let (groupIdentifier, sectionIdentifier) = try #require(candidates.first { _, section in
+                DashboardBlueprint.attributeIdentifiers(in: section)?.count == 2 && PreferenceManager.shared.isSectionShowing(section)
+            })
+            let attributes = (DashboardBlueprint.attributeIdentifiers(in: sectionIdentifier) ?? []).map { identifier in
+                let attribute = InspectedAttribute()
+                attribute.identifier = identifier
+                attribute.attrType = .bool
+                attribute.value = NSNumber(value: true)
+                return attribute
+            }
+            let section = AttributesSection()
+            section.identifier = sectionIdentifier
+            section.attributes = attributes
+            let group = AttributesGroup()
+            group.identifier = groupIdentifier
+            group.attrSections = [section]
+            let item = layerItem(oid: 1)
+            item.attributesGroupList = [group]
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            // In a window, as in the app: outside one, AppKit lays out every
+            // view whether or not it was asked to.
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+            window.contentViewController = dashboard
+            dataSource.selectedItem = item
+            let card = try #require(await waitForCard(of: groupIdentifier, in: dashboard))
+            dashboard.view.layoutSubtreeIfNeeded()
+
+            // Just wide enough for the two checkboxes side by side.
+            let sectionView = try #require(card.subviews.compactMap { $0 as? DashboardSectionView }.first)
+            let checkboxes = sectionView.subviews.compactMap { $0 as? DashboardAttributeView }.filter { !$0.isHidden }
+            try #require(checkboxes.count == 2, "\(sectionIdentifier.rawValue): \(sectionView.subviews.map { String(describing: type(of: $0)) + ($0.isHidden ? "(hidden)" : "") })")
+            let rowWidth = checkboxes.map { $0.sizeThatFits(DashboardMetrics.maxSize).width }.reduce(0, +) + DashboardMetrics.attrItemHorInterspace
+            window.setContentSize(NSSize(width: rowWidth + 4 + 14 * 2 + FloatingInspectorPanelLayout.margin, height: 900))
+            window.layoutIfNeeded()
+            try #require(checkboxes[0].frame.minY == checkboxes[1].frame.minY, "the checkboxes share a row without the buttons")
+            let heightBefore = card.frame.height
+
+            card.setSectionManageButtonsVisible(true)
+            window.layoutIfNeeded()
+
+            let fittingHeight = card.sizeThatFits(NSSize(width: card.frame.width, height: CGFloat.greatestFiniteMagnitude)).height
+            #expect(fittingHeight > heightBefore, "the buttons wrap the checkboxes onto two rows")
+            #expect(card.frame.height == fittingHeight, "a card left at its old height overlaps its own rows")
+            withExtendedLifetime((dataSource, window)) {}
+        }
+
+        private func waitForCard(of group: AttributesGroup.Identifier, in dashboard: DashboardViewController) async -> DashboardCardView? {
+            var card: DashboardCardView?
+            _ = await waitUntil {
+                card = allSubviews(of: dashboard.view).compactMap { $0 as? DashboardCardView }.first { $0.attrGroup?.identifier == group && !$0.isHidden }
+                return card != nil
+            }
+            return card
+        }
+
+        private func allSubviews(of view: NSView) -> [NSView] {
+            view.subviews + view.subviews.flatMap(allSubviews(of:))
+        }
+
         // MARK: - Windows
 
         /// A read window over one node, in a window that is never ordered in.
