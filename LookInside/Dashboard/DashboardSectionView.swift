@@ -61,11 +61,19 @@ final class DashboardSectionView: BaseView {
 
     // MARK: - Layout
 
+    /// The width the add or remove button takes from the content, which
+    /// starts to its right; zero without the button.
+    private var manageButtonInset: CGFloat {
+        guard let manageButton, manageButton.isVisible else { return 0 }
+        return ceil(manageButton.fittingSize.width) + 6
+    }
+
     override func layout() {
         super.layout()
 
-        var contentsX: CGFloat = 0
-        let selfWidth = frame.width
+        let contentsX = manageButtonInset
+        // The content ends at the section's edge: the cards do not clip.
+        let selfWidth = max(frame.width - contentsX, 1)
         var contentsY: CGFloat = 0
 
         if let manageButton, manageButton.isVisible {
@@ -78,7 +86,6 @@ final class DashboardSectionView: BaseView {
                 y = 9
             }
             manageButton.dashboardLayout.sizeToFit().x(0).y(y)
-            contentsX = manageButton.frame.maxX + 6
         }
 
         if let jsonPopupButton, jsonPopupButton.isVisible {
@@ -146,24 +153,25 @@ final class DashboardSectionView: BaseView {
     }
 
     override func sizeThatFits(_ limitedSize: NSSize) -> NSSize {
+        let contentWidth = max(limitedSize.width - manageButtonInset, 1)
         var height: CGFloat = 0
         if !topSepLayer.isHidden {
             height += DashboardMetrics.attrItemVerInterspace
         }
         if let titleLabel, titleLabel.isVisible {
-            var titleWidth = limitedSize.width
+            var titleWidth = contentWidth
             if jsonPopupButton?.isVisible == true {
                 titleWidth -= 20
             }
             height += titleLabel.sizeThatFits(NSSize(width: titleWidth, height: .greatestFiniteMagnitude)).height + titleMarginTop
         }
 
-        for (rowIdx, row) in rowsOfVisibleAttrViews(inAvailableWidth: limitedSize.width).enumerated() {
+        for (rowIdx, row) in rowsOfVisibleAttrViews(inAvailableWidth: contentWidth).enumerated() {
             var rowHeight: CGFloat = 0
             for view in row {
                 // Measured at the width the item gets, not the full width:
                 // wrapping labels grow when narrowed.
-                let width = width(of: view, inAvailableWidth: limitedSize.width)
+                let width = width(of: view, inAvailableWidth: contentWidth)
                 rowHeight = max(rowHeight, view.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height)
             }
             if rowIdx > 0 {

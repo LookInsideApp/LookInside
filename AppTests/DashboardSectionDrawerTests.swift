@@ -33,31 +33,58 @@ extension HostAppTests {
             return (groupIdentifier, sections)
         }
 
-        @Test("an open drawer sits against the window's trailing edge, as tall as the window")
-        func openDrawerSitsAgainstTheTrailingEdge() {
+        @Test("an open drawer floats beside the window's trailing edge, with margins above and below")
+        func openDrawerFloatsBesideTheTrailingEdge() {
             let frame = SideDrawer.openFrame(
                 parentFrame: NSRect(x: 100, y: 50, width: 1200, height: 800),
                 contentWidth: 300,
+                topInset: 62,
+                bottomInset: 10,
                 screenVisibleFrame: NSRect(x: 0, y: 0, width: 2560, height: 1400)
             )
-            #expect(frame == NSRect(x: 1300, y: 50, width: 300, height: 800))
+            // 8 pt from the window; 62 below its top, 10 above its bottom.
+            #expect(frame == NSRect(x: 1308, y: 60, width: 300, height: 728))
         }
 
         @Test("an open drawer stays within the screen's visible frame")
         func openDrawerStaysOnScreen() {
-            // The window reaches to 30 pt from the screen's right edge.
+            // The window reaches to 38 pt from the screen's right edge.
             let frame = SideDrawer.openFrame(
-                parentFrame: NSRect(x: 1330, y: 50, width: 1200, height: 800),
+                parentFrame: NSRect(x: 1322, y: 50, width: 1200, height: 800),
                 contentWidth: 300,
+                topInset: 62,
+                bottomInset: 10,
                 screenVisibleFrame: NSRect(x: 0, y: 0, width: 2560, height: 1400)
             )
-            #expect(frame == NSRect(x: 2530, y: 50, width: 30, height: 800))
+            #expect(frame == NSRect(x: 2530, y: 60, width: 30, height: 728))
         }
 
         @Test("a closed drawer hides behind the window, from where it slides out")
         func closedDrawerHidesBehindTheWindow() {
-            let closed = SideDrawer.closedFrame(forOpenFrame: NSRect(x: 1300, y: 50, width: 300, height: 800))
-            #expect(closed == NSRect(x: 1000, y: 50, width: 300, height: 800))
+            let closed = SideDrawer.closedFrame(forOpenFrame: NSRect(x: 1308, y: 60, width: 300, height: 728))
+            #expect(closed == NSRect(x: 1000, y: 60, width: 300, height: 728), "its trailing edge meets the window's")
+        }
+
+        @Test(
+            "a section with an add or remove button keeps its fields within its width",
+            arguments: [DashboardSectionManageState.canAdd, .canRemove]
+        )
+        func sectionWithManageButtonStaysWithinItsWidth(state: DashboardSectionManageState) throws {
+            let (_, sections) = try largestGroup()
+            let section = try #require(sections.first)
+            // A text field takes the whole row.
+            let attribute = try #require(section.attributes?.first)
+            attribute.attrType = .nsString
+            attribute.value = "a value"
+            let sectionView = DashboardSectionView(frame: CGRect(x: 0, y: 0, width: 272, height: 200))
+            sectionView.attrSection = section
+            sectionView.manageState = state
+            sectionView.setFrameSize(sectionView.sizeThatFits(NSSize(width: 272, height: CGFloat.greatestFiniteMagnitude)))
+            sectionView.layoutSubtreeIfNeeded()
+
+            let fields = sectionView.subviews.compactMap { $0 as? DashboardAttributeView }.filter { !$0.isHidden }
+            try #require(!fields.isEmpty)
+            #expect(fields.allSatisfy { $0.frame.maxX <= sectionView.bounds.width + 0.5 }, "the card does not clip, so a field past its edge shows through")
         }
 
         @Test("the drawer lists the hidden sections in the card's order, each with an add button")
