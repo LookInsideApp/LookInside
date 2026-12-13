@@ -9,6 +9,14 @@
 import AppKit
 import FoundationToolbox
 
+/// Whether a section shows a button that adds it to, or removes it from,
+/// its card.
+enum DashboardSectionManageState {
+    case none
+    case canAdd
+    case canRemove
+}
+
 /// One section of a card: an optional title and separator, then the
 /// attribute views flowed into rows.
 @Loggable(subsystem: "com.lookinside.app")
@@ -18,6 +26,7 @@ final class DashboardSectionView: BaseView {
     private var attrViews: [DashboardAttributeView] = []
     private var titleLabel: TextLabel?
     private let topSepLayer = CALayer()
+    private var manageButton: NSButton?
     private var jsonPopupButton: NSButton?
 
     weak var dashboardViewController: DashboardViewController?
@@ -46,14 +55,31 @@ final class DashboardSectionView: BaseView {
         didSet { topSepLayer.isHidden = !showTopSeparator }
     }
 
+    var manageState: DashboardSectionManageState = .none {
+        didSet { renderManageState() }
+    }
+
     // MARK: - Layout
 
     override func layout() {
         super.layout()
 
-        let contentsX: CGFloat = 0
+        var contentsX: CGFloat = 0
         let selfWidth = frame.width
         var contentsY: CGFloat = 0
+
+        if let manageButton, manageButton.isVisible {
+            let y: CGFloat
+            if topSepLayer.isHidden {
+                y = 0
+            } else if titleLabel?.isVisible == true {
+                y = 6
+            } else {
+                y = 9
+            }
+            manageButton.dashboardLayout.sizeToFit().x(0).y(y)
+            contentsX = manageButton.frame.maxX + 6
+        }
 
         if let jsonPopupButton, jsonPopupButton.isVisible {
             jsonPopupButton.dashboardLayout.width(30).height(28).right(-5).y(0)
@@ -306,6 +332,58 @@ final class DashboardSectionView: BaseView {
         }
         // A user-custom switch carries its title on the checkbox.
         return attr.attrType == .bool ? nil : attr.displayTitle
+    }
+
+    // MARK: - Manage
+
+    private func renderManageState() {
+        let symbolName: String
+        let tintColor: NSColor
+        let accessibilityDescription: String
+        switch manageState {
+        case .none:
+            manageButton?.isHidden = true
+            needsLayout = true
+            return
+        case .canAdd:
+            symbolName = "plus.circle.fill"
+            tintColor = .systemGreen
+            accessibilityDescription = NSLocalizedString("Show on the Card", comment: "Floating inspector: adds a hidden section to its card")
+        case .canRemove:
+            symbolName = "minus.circle.fill"
+            tintColor = .systemRed
+            accessibilityDescription = NSLocalizedString("Hide from the Card", comment: "Floating inspector: removes a section from its card")
+        }
+        // White sign on a coloured disc, as macOS list editing draws it.
+        let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white, tintColor]))
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityDescription)?
+            .withSymbolConfiguration(symbolConfiguration)
+        if let manageButton {
+            manageButton.image = image
+            manageButton.isHidden = false
+        } else {
+            let button = NSButton(image: image ?? NSImage(), target: self, action: #selector(handleManageButton))
+            button.bezelStyle = .roundRect
+            button.isBordered = false
+            addSubview(button)
+            manageButton = button
+        }
+        manageButton?.toolTip = accessibilityDescription
+        needsLayout = true
+    }
+
+    @objc private func handleManageButton() {
+        guard let identifier = attrSection?.identifier else { return }
+        let manager = PreferenceManager.shared
+        switch manageState {
+        case .canAdd:
+            manager.showSection(identifier)
+        case .canRemove:
+            manager.hideSection(identifier)
+        case .none:
+            assertionFailure()
+        }
     }
 }
 
