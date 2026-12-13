@@ -54,7 +54,7 @@ final class DashboardAttributeClassView: DashboardAttributeView {
         for (chainIndex, classNames) in chains.enumerated() {
             if chains.count > 1 {
                 let title = chainIndex == 0
-                    ? NSLocalizedString("View", comment: "Floating inspector: the view's own class chain")
+                    ? NSLocalizedString("View (class chain)", value: "View", comment: "Floating inspector: title of the view's own class chain (a UI element, not the View menu)")
                     : NSLocalizedString("View Controller", comment: "Floating inspector: the class chain of the view's controller")
                 let titleLabel = NSTextField(labelWithString: title)
                 titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)

@@ -191,7 +191,7 @@ final class DashboardObjectCardView: BaseView {
         case .backingLayer:
             NSLocalizedString("Backing Layer", comment: "Floating inspector tag: node kind")
         case .view:
-            NSLocalizedString("View", comment: "Floating inspector tag: node kind")
+            NSLocalizedString("View (node kind)", value: "View", comment: "Floating inspector tag: the node is a view (a UI element, not the View menu)")
         case .window:
             NSLocalizedString("Window", comment: "Floating inspector tag: node kind")
         case .windowScene:
@@ -204,7 +204,7 @@ final class DashboardObjectCardView: BaseView {
             NSLocalizedString("Custom", comment: "Floating inspector tag: node kind")
         case .unspecified:
             item.viewObject != nil
-                ? NSLocalizedString("View", comment: "Floating inspector tag: node kind")
+                ? NSLocalizedString("View (node kind)", value: "View", comment: "Floating inspector tag: the node is a view (a UI element, not the View menu)")
                 : NSLocalizedString("Layer", comment: "Floating inspector tag: node kind")
         @unknown default:
             NSLocalizedString("Object", comment: "Floating inspector tag: node kind")
