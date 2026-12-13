@@ -63,7 +63,7 @@ protocol DashboardCardViewDelegate: AnyObject {
 /// One attribute group as a card: a title that collapses it, the shown
 /// sections, and a "more" button that offers the hidden sections in a
 /// panel beside the window.
-final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDelegate {
+final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardSectionDrawerControllerDelegate {
     private static let cornerRadius: CGFloat = 20
     private static let horizontalPadding = DashboardCardTitleControl.horizontalPadding
 
@@ -80,8 +80,8 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
 
     private let sectionViewPool = DashboardSectionViewPool()
     private var sectionViews: [DashboardSectionView] = []
-    /// The list the More Sections button opens, while it is shown.
-    private var sectionPickerPopover: NSPopover?
+    /// The drawer the More Sections button opens, while it is open.
+    private var sectionDrawerController: DashboardSectionDrawerController?
 
     weak var dashboardViewController: DashboardViewController?
     weak var delegate: DashboardCardViewDelegate?
@@ -95,6 +95,7 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
                 systemSymbolName: isCollapsed ? "chevron.right" : "chevron.down",
                 accessibilityDescription: nil
             )
+            needsLayout = true
         }
     }
 
@@ -143,6 +144,14 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
 
         guard attrGroup != nil, !sectionViews.isEmpty else { return }
 
+        // The card does not clip (its glass keeps its shadow), so a collapsed
+        // card hides its sections rather than leaving them over the cards
+        // below.
+        for view in sectionViews where view.isHidden != isCollapsed {
+            view.isHidden = isCollapsed
+        }
+        guard !isCollapsed else { return }
+
         var y = contentsY
         for view in sectionViews {
             view.dashboardLayout.x(Self.horizontalPadding).toRight(Self.horizontalPadding).heightToFit().y(y)
@@ -169,8 +178,8 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
     }
 
     private func setHoverControlsVisible(_ isVisible: Bool) {
-        // The open list points at the button.
-        let isVisible = isVisible || sectionPickerPopover?.isShown == true
+        // The button closes the open drawer again.
+        let isVisible = isVisible || sectionDrawerController != nil
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             detailButton.animator().alphaValue = isVisible ? 1 : 0
@@ -231,6 +240,12 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
             sectionView.dashboardViewController = dashboardViewController
             sectionView.attrSection = section
             sectionView.showTopSeparator = idx > 0
+            // While the drawer is open, every section on the card can go.
+            sectionView.manageState = sectionDrawerController == nil ? .none : .canRemove
+        }
+
+        if sectionDrawerController != nil {
+            renderSectionDrawer()
         }
 
         if attrGroup.identifier == AttributesGroup.Identifier.relation {
@@ -486,20 +501,20 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
     // MARK: - UserActionManagerDelegate
 
     func userActionManager(_: UserActionManager, didAct type: UserActionType) {
-        guard let sectionPickerPopover, sectionPickerPopover.isShown else { return }
-        // The list belongs to the selected node's group.
-        guard [.previewOperation, .selectedItemChange].contains(type) else { return }
-        sectionPickerPopover.close()
+        guard let sectionDrawerController else { return }
+        guard [.previewOperation, .dashboardClick, .selectedItemChange].contains(type) else { return }
+        sectionDrawerController.close()
     }
 
     // MARK: - Sections
 
     @objc private func handleClickDetailButton() {
-        if let sectionPickerPopover, sectionPickerPopover.isShown {
-            sectionPickerPopover.close()
+        if let sectionDrawerController {
+            sectionDrawerController.close()
             return
         }
 
+        // Closes the drawer of any other card.
         UserActionManager.sharedInstance().send(.dashboardClick)
 
         if isCollapsed {
@@ -507,22 +522,37 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
             delegate?.dashboardCardViewNeedToggleCollapse(self)
         }
 
-        guard let attrGroup else { return }
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = DashboardSectionPickerViewController(group: attrGroup)
-        popover.delegate = self
-        sectionPickerPopover = popover
-        // Toward the preview: the cards sit at the window's trailing edge.
-        popover.show(relativeTo: detailButton.bounds, of: detailButton, preferredEdge: .minX)
+        guard let attrGroup, let window else { return }
+        let controller = DashboardSectionDrawerController(
+            dashboardController: dashboardViewController,
+            group: attrGroup.identifier,
+            title: titleControl.label.stringValue
+        )
+        controller.delegate = self
+        sectionDrawerController = controller
+        sectionViews.forEach { $0.manageState = .canRemove }
+        renderSectionDrawer()
+        controller.open(beside: window)
     }
 
-    // MARK: - NSPopoverDelegate
+    /// Lists the sections of the card's group that the card hides.
+    private func renderSectionDrawer() {
+        guard let controller = sectionDrawerController, let attrGroup else { return }
+        let allSections = attrGroup.identifier.flatMap { DashboardBlueprint.sectionIdentifiers(in: $0) } ?? []
+        let hiddenSections = allSections
+            .filter { !PreferenceManager.shared.isSectionShowing($0) }
+            .compactMap { sectionIdentifier in (attrGroup.attrSections ?? []).first { $0.identifier == sectionIdentifier } }
+        controller.render(hiddenSections: hiddenSections)
+    }
 
-    func popoverDidClose(_ notification: Notification) {
-        guard (notification.object as? NSPopover) === sectionPickerPopover else { return }
-        sectionPickerPopover = nil
+    // MARK: - DashboardSectionDrawerControllerDelegate
+
+    func dashboardSectionDrawerControllerDidClose(_ controller: DashboardSectionDrawerController) {
+        guard controller === sectionDrawerController else { return }
+        sectionDrawerController = nil
+        sectionViews.forEach { $0.manageState = .none }
         setHoverControlsVisible(false)
+        needsLayout = true
     }
 
     private func shouldShowDetailButton(group: AttributesGroup.Identifier?) -> Bool {
