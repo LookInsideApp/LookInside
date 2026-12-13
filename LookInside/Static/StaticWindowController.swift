@@ -465,11 +465,12 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
         var identifiers: [NSToolbarItem.Identifier] = [
             NSToolbarItem.Identifier(toolbarIdentifierSidebar),
             NSToolbarItem.Identifier(toolbarIdentifierReload), NSToolbarItem.Identifier(toolbarIdentifierApp),
-            // The items above sit over the sidebar, the rest over the preview.
+            // The items above sit over the sidebar, the rest over the preview,
+            // which starts with room so neither group butts against the edge.
             NSToolbarItem.Identifier(toolbarIdentifierSidebarTrackingSeparator),
+            .flexibleSpace,
             NSToolbarItem.Identifier(toolbarIdentifierSwiftUIMode),
             NSToolbarItem.Identifier(toolbarIdentifierGestureDebug),
-            .flexibleSpace,
             NSToolbarItem.Identifier(toolbarIdentifierDimension), NSToolbarItem.Identifier(toolbarIdentifierRotation), NSToolbarItem.Identifier(toolbarIdentifierSetting),
             .flexibleSpace,
             NSToolbarItem.Identifier(toolbarIdentifierScale),
