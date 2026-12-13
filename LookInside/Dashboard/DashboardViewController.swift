@@ -142,6 +142,16 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
             observeSelectedItem(of: readDataSource)
         }
 
+        // The hierarchy's and the preview's context menus take a node out of
+        // the preview too; the object card shows that.
+        if let dataSource = currentDataSource() {
+            dataSourceSubscriptions.append(dataSource.itemDidChangeNoPreview.observe { [weak self] in
+                guard let self else { return }
+                renderObjectCard()
+                view.needsLayout = true
+            })
+        }
+
         sectionShowingObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name(NotificationName_DidChangeSectionShowing), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.reloadCurrentDisplayItem()
@@ -239,7 +249,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     private func reload(groupList list: [AttributesGroup]) {
         groupList = list
 
-        objectCardView.render(item: currentDataSource()?.selectedItem)
+        renderObjectCard()
         searchBarBackgroundView.isHidden = list.isEmpty
         headerView.isHidden = list.isEmpty
         if list.isEmpty {
@@ -270,6 +280,15 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
         needlessViews.forEach { $0.isHidden = true }
 
         view.needsLayout = true
+    }
+
+    /// Renders the selected item on the object card, which stays hidden
+    /// while the attribute search shows its results in its place.
+    private func renderObjectCard() {
+        objectCardView.render(item: currentDataSource()?.selectedItem)
+        if headerView.isActive {
+            objectCardView.isHidden = true
+        }
     }
 
     func reloadCurrentDisplayItem() {

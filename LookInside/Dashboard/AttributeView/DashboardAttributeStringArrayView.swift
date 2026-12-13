@@ -322,7 +322,10 @@ final class DashboardAttributeRelationView: DashboardAttributeView {
             return (hostClassName, remainder.dropFirst(2).trimmingCharacters(in: .whitespaces), false)
         }
         if remainder.hasPrefix(".") {
-            return (hostClassName, String(remainder.dropFirst()), true)
+            // `(NSButton *).cell` and `(NSWindowController *).window` read a
+            // property too; only `.view` makes the object the host's view.
+            let propertyName = String(remainder.dropFirst())
+            return (hostClassName, propertyName, propertyName == "view")
         }
         return (hostClassName, remainder, false)
     }

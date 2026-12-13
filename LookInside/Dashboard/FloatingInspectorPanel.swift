@@ -10,13 +10,6 @@
 
 import AppKit
 
-/// Shows or hides the floating inspector; the inspector windows' content
-/// controllers implement it, and the toolbar item sends it up the
-/// responder chain.
-@objc protocol FloatingInspectorToggling {
-    func toggleInspectorPanel(_ sender: Any?)
-}
-
 /// The floating inspector's width and visibility, shared by every inspector
 /// window and kept across launches.
 @MainActor
@@ -50,18 +43,31 @@ final class FloatingInspectorPanelLayout {
         isVisible = defaults.object(forKey: Self.isVisibleDefaultsKey) as? Bool ?? true
     }
 
+    /// The widest the cards can be in a container `containerWidth` wide whose
+    /// leading `leadingCover` the sidebar covers: the preview keeps at least
+    /// `minimumPreviewWidth`, the cards never go below `minimumWidth`.
+    private static func widthLimit(containerWidth: CGFloat, leadingCover: CGFloat) -> CGFloat {
+        let roomForPanel = containerWidth - leadingCover - minimumPreviewWidth - margin * 2
+        return max(min(maximumWidth, roomForPanel), minimumWidth)
+    }
+
+    /// The width the cards are shown at: the remembered width, narrower
+    /// while the window or the room the sidebar leaves is too small for it.
+    func displayedWidth(containerWidth: CGFloat, leadingCover: CGFloat) -> CGFloat {
+        min(width, Self.widthLimit(containerWidth: containerWidth, leadingCover: leadingCover))
+    }
+
     /// How much of the preview's trailing side the panel covers, margins
     /// included; zero while it is hidden.
-    var trailingObstructionWidth: CGFloat {
-        isVisible ? width + Self.margin * 2 : 0
+    func trailingObstructionWidth(containerWidth: CGFloat, leadingCover: CGFloat) -> CGFloat {
+        isVisible ? displayedWidth(containerWidth: containerWidth, leadingCover: leadingCover) + Self.margin * 2 : 0
     }
 
     /// Changes the width by `widthChange`, keeping the preview at least
-    /// `minimumPreviewWidth` wide in a container `containerWidth` wide.
-    func resize(by widthChange: CGFloat, containerWidth: CGFloat) {
-        let roomForPanel = containerWidth - Self.minimumPreviewWidth - Self.margin * 2
-        let maximumWidth = max(min(Self.maximumWidth, roomForPanel), Self.minimumWidth)
-        let newWidth = min(max(width + widthChange, Self.minimumWidth), maximumWidth)
+    /// `minimumPreviewWidth` wide beside the sidebar.
+    func resize(by widthChange: CGFloat, containerWidth: CGFloat, leadingCover: CGFloat) {
+        let maximumWidth = Self.widthLimit(containerWidth: containerWidth, leadingCover: leadingCover)
+        let newWidth = min(max(displayedWidth(containerWidth: containerWidth, leadingCover: leadingCover) + widthChange, Self.minimumWidth), maximumWidth)
         guard abs(newWidth - width) >= 0.5 else { return }
         width = newWidth
         defaults.set(Double(width), forKey: Self.widthDefaultsKey)
@@ -78,10 +84,11 @@ final class FloatingInspectorPanelLayout {
     /// plus the margin down to the container's bottom edge, so cards scroll
     /// off the window's bottom, and wide enough to keep the right margin
     /// for the scroller. A hidden panel sits just past the trailing edge.
-    func panelFrame(inBounds bounds: CGRect, topInset: CGFloat) -> CGRect {
-        let originX = isVisible ? bounds.maxX - Self.margin - width : bounds.maxX + Self.margin
+    func panelFrame(inBounds bounds: CGRect, topInset: CGFloat, leadingCover: CGFloat) -> CGRect {
+        let shownWidth = displayedWidth(containerWidth: bounds.width, leadingCover: leadingCover)
+        let originX = isVisible ? bounds.maxX - Self.margin - shownWidth : bounds.maxX + Self.margin
         let originY = topInset + Self.margin
-        return CGRect(x: originX, y: originY, width: width + Self.margin, height: max(bounds.height - originY, 0))
+        return CGRect(x: originX, y: originY, width: shownWidth + Self.margin, height: max(bounds.height - originY, 0))
     }
 
     /// The drag strip on the panel's leading edge.
@@ -378,6 +385,18 @@ extension BaseView {
 /// A context menu that copies a name as written: the Class and Relation
 /// labels carry zero-width spaces for line breaking, so they are not
 /// selectable and copy through this menu instead.
+extension NSWindow {
+    /// Gives up the first responder when it is `view` or inside it (a text
+    /// field's field editor is inside the field while editing), so keys stop
+    /// going to a view that has just been hidden.
+    func resignFirstResponder(ifWithin view: NSView) {
+        guard let responderView = firstResponder as? NSView, responderView === view || responderView.isDescendant(of: view) else {
+            return
+        }
+        makeFirstResponder(nil)
+    }
+}
+
 @MainActor
 enum DashboardCopyMenu {
     static func menu(copying text: String) -> NSMenu {

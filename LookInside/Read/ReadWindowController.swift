@@ -263,7 +263,7 @@ final class ReadWindowController: WindowController, NSToolbarDelegate {
     }
 
     @objc func appMenuManagerDidSelectToggleInspector() {
-        viewController?.toggleInspectorPanel(nil)
+        viewController?.toggleInspectorPanel()
     }
 
     private func stepScale(by delta: Double) {

@@ -33,7 +33,6 @@ final class WindowToolbarHelper: NSObject {
             item.toolTip = NSLocalizedString("Show or hide the inspector", comment: "")
             item.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: item.label)
             item.isBordered = true
-            item.action = #selector(FloatingInspectorToggling.toggleInspectorPanel(_:))
             return item
 
         case toolbarIdentifierSidebar:

@@ -151,6 +151,14 @@ private final class HierarchyFilterAccessoryViewController: NSSplitViewItemAcces
             guard let self else { return }
             view.window?.makeFirstResponder(searchField)
         }
+        hierarchyView?.externalFilterFieldAvailabilityDidChange = { [weak self] isAvailable in
+            guard let self else { return }
+            if !isAvailable {
+                view.window?.resignFirstResponder(ifWithin: searchField)
+                searchField.stringValue = ""
+            }
+            searchField.isEnabled = isAvailable
+        }
     }
 
     func controlTextDidChange(_: Notification) {

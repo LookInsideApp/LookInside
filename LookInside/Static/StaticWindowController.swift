@@ -796,7 +796,7 @@ final class StaticWindowController: WindowController, NSToolbarDelegate, @precon
     }
 
     @objc func appMenuManagerDidSelectToggleInspector() {
-        viewController.toggleInspectorPanel(nil)
+        viewController.toggleInspectorPanel()
     }
 
     // MARK: - StaticAsyncUpdateManagerDelegate

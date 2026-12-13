@@ -253,7 +253,8 @@ final class PreviewController: BaseViewController, NSGestureRecognizerDelegate, 
         // through their glass.
         let titleBarHeight = NavigationManager.shared.windowTitleBarHeight
         let layout = StaticLayout(previewView)
-        let trailingCover = max(FloatingInspectorPanelLayout.shared.trailingObstructionWidth - DashboardHorInset - 20, 0)
+        let obstructionWidth = FloatingInspectorPanelLayout.shared.trailingObstructionWidth(containerWidth: view.frame.width, leadingCover: leadingCoverWidth)
+        let trailingCover = max(obstructionWidth - DashboardHorInset - 20, 0)
         let span = Self.previewSpan(contentWidth: view.frame.width, leadingCover: leadingCoverWidth, trailingCover: trailingCover)
         layout.width(span.width)
         layout.x(span.originX)

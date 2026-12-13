@@ -36,6 +36,11 @@ private final class HierarchyDebouncer {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+
     deinit {
         pending?.cancel()
     }
@@ -97,6 +102,17 @@ class HierarchyView: BaseView {
     /// Focuses the outside filter field; called by `activateSearchBar()`
     /// when `usesExternalFilterField` is set.
     var externalFilterFieldActivation: (() -> Void)?
+
+    /// Called with whether the outside filter field takes input, at once
+    /// when set and then on every change: not while the hierarchy is
+    /// focusing, so it is never in both states at once. The field's owner
+    /// clears and disables the field when told false, as the view hides its
+    /// own field.
+    var externalFilterFieldAvailabilityDidChange: ((Bool) -> Void)? {
+        didSet {
+            externalFilterFieldAvailabilityDidChange?(dataSource.state != .focus)
+        }
+    }
 
     /// Cleared in a system sidebar, which draws its own glass.
     var drawsOwnBackground = true {
@@ -277,10 +293,16 @@ class HierarchyView: BaseView {
             // both states at once.
             let isFocus = dataSource.state == .focus
             searchTextFieldView.isHidden = isFocus || usesExternalFilterField
+            if isFocus {
+                // A filter typed just before would otherwise run on the
+                // cleared text and end the focus.
+                searchDebouncer.cancel()
+            }
             if isFocus, !searchTextFieldView.textField.stringValue.isEmpty {
                 searchTextFieldView.textField.stringValue = ""
                 window?.makeFirstResponder(nil)
             }
+            externalFilterFieldAvailabilityDidChange?(!isFocus)
         })
         self.observations = observations
     }
@@ -316,6 +338,9 @@ class HierarchyView: BaseView {
     /// Filters on `text` from the outside filter field, 0.5 s after the last
     /// change, as typing into the view's own field does.
     func setFilterText(_ text: String) {
+        // Clearing the outside field as focusing starts must not end the
+        // focus 0.5 s later.
+        guard dataSource.state != .focus else { return }
         searchTextFieldView.textField.stringValue = text
         searchDebouncer.schedule { [weak self] in
             self?.deliverSearchString()

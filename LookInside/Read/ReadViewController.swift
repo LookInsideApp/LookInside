@@ -11,7 +11,7 @@ import AppKit
 /// The reader window's content: the hierarchy list on the left; the
 /// preview, the dashboard or the measure panel on the right; and a tip
 /// while the tree is in focus mode.
-final class ReadViewController: BaseViewController, FloatingInspectorToggling {
+final class ReadViewController: BaseViewController {
     let hierarchyDataSource: ReadHierarchyDataSource
 
     /// Holds the split view controller's view and, above it, the tips.
@@ -69,7 +69,7 @@ final class ReadViewController: BaseViewController, FloatingInspectorToggling {
 
         inspectorResizeHandleView.onDrag = { [weak self] widthChange in
             guard let self else { return }
-            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitRightView.bounds.width)
+            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitRightView.bounds.width, leadingCover: self.inspectorSplitViewController.sidebarCoverWidth)
         }
         panelLayoutObserver = NotificationCenter.default.addObserver(
             forName: FloatingInspectorPanelLayout.didChangeNotification,
@@ -107,7 +107,7 @@ final class ReadViewController: BaseViewController, FloatingInspectorToggling {
             previewController.view.needsLayout = true
         }
         let panelLayout = FloatingInspectorPanelLayout.shared
-        let panelFrame = panelLayout.panelFrame(inBounds: splitRightView.bounds, topInset: NavigationManager.shared.windowTitleBarHeight)
+        let panelFrame = panelLayout.panelFrame(inBounds: splitRightView.bounds, topInset: NavigationManager.shared.windowTitleBarHeight, leadingCover: sidebarCoverWidth)
         dashboardController.view.frame = panelFrame
         dashboardController.view.alphaValue = panelLayout.isVisible ? 1 : 0
         inspectorResizeHandleView.frame = panelLayout.resizeHandleFrame(forPanelFrame: panelFrame)
@@ -118,8 +118,8 @@ final class ReadViewController: BaseViewController, FloatingInspectorToggling {
         let visibleTips = [focusTipView].filter { !$0.isHidden && $0.superview != nil && $0.alphaValue >= 0.01 }
         for tipsView in visibleTips {
             let contentMinX = rootView.convert(previewController.view.bounds, from: previewController.view).minX
-            let visibleMinX = max(contentMinX + sidebarCoverWidth, hierarchyController.view.frame.width)
-            let visibleMaxX = contentMinX + previewController.view.bounds.width - panelLayout.trailingObstructionWidth
+            let visibleMinX = contentMinX + sidebarCoverWidth
+            let visibleMaxX = contentMinX + previewController.view.bounds.width - panelLayout.trailingObstructionWidth(containerWidth: splitRightView.bounds.width, leadingCover: sidebarCoverWidth)
             let midX = (visibleMinX + visibleMaxX) / 2
             ViewFrameLayout(tipsView).sizeToFit().y(tipsY).midX(midX)
             tipsY = tipsView.frame.maxY + 5
@@ -159,8 +159,13 @@ final class ReadViewController: BaseViewController, FloatingInspectorToggling {
         inspectorSplitViewController.toggleSidebar(nil)
     }
 
-    @objc func toggleInspectorPanel(_: Any?) {
+    func toggleInspectorPanel() {
         FloatingInspectorPanelLayout.shared.toggleVisibility()
+        if !FloatingInspectorPanelLayout.shared.isVisible {
+            // The hidden cards keep their search field; keys must not go on
+            // into it.
+            view.window?.resignFirstResponder(ifWithin: dashboardController.view)
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.3
             context.allowsImplicitAnimation = true

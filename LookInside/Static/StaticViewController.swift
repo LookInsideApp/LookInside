@@ -11,7 +11,7 @@ import AppKit
 /// The content of a live inspector window: the hierarchy tree on the left;
 /// on the right the preview with the dashboard (or measure panel) over it,
 /// and the console under them; tips float above the preview.
-final class StaticViewController: BaseViewController, NSSplitViewDelegate, FloatingInspectorToggling {
+final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     /// The per-document data source, owned by StaticWindowController.
     private(set) weak var hierarchyDataSource: StaticHierarchyDataSource?
 
@@ -137,7 +137,7 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate, Float
         splitTopView.addSubview(inspectorResizeHandleView)
         inspectorResizeHandleView.onDrag = { [weak self] widthChange in
             guard let self else { return }
-            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitTopView.bounds.width)
+            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitTopView.bounds.width, leadingCover: self.inspectorSplitViewController?.sidebarCoverWidth ?? 0)
         }
         notificationObservers.append(NotificationCenter.default.addObserver(
             forName: FloatingInspectorPanelLayout.didChangeNotification,
@@ -322,8 +322,9 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate, Float
     override func viewDidLayout() {
         super.viewDidLayout()
         let windowTitleHeight = NavigationManager.shared.windowTitleBarHeight
+        let sidebarCoverWidth = inspectorSplitViewController?.sidebarCoverWidth ?? 0
         let panelLayout = FloatingInspectorPanelLayout.shared
-        let panelFrame = panelLayout.panelFrame(inBounds: splitTopView.bounds, topInset: windowTitleHeight)
+        let panelFrame = panelLayout.panelFrame(inBounds: splitTopView.bounds, topInset: windowTitleHeight, leadingCover: sidebarCoverWidth)
         dashboardController.view.frame = panelFrame
         dashboardController.view.alphaValue = panelLayout.isVisible ? 1 : 0
         inspectorResizeHandleView.frame = panelLayout.resizeHandleFrame(forPanelFrame: panelFrame)
@@ -335,7 +336,6 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate, Float
         measureLayout.fullHeight()
 
         StaticLayout(viewsPreviewController.view).fullFrame()
-        let sidebarCoverWidth = inspectorSplitViewController?.sidebarCoverWidth ?? 0
         if abs(viewsPreviewController.leadingCoverWidth - sidebarCoverWidth) > 0.5 {
             viewsPreviewController.leadingCoverWidth = sidebarCoverWidth
             viewsPreviewController.view.needsLayout = true
@@ -361,8 +361,8 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate, Float
             // Centred between the sidebar and the floating inspector; the
             // content runs under the sidebar on macOS 26 and later.
             let contentMinX = rootView.convert(viewsPreviewController.view.bounds, from: viewsPreviewController.view).minX
-            let visibleMinX = max(contentMinX + sidebarCoverWidth, hierarchyController.view.frame.width)
-            let visibleMaxX = contentMinX + viewsPreviewController.view.frame.width - panelLayout.trailingObstructionWidth
+            let visibleMinX = contentMinX + sidebarCoverWidth
+            let visibleMaxX = contentMinX + viewsPreviewController.view.frame.width - panelLayout.trailingObstructionWidth(containerWidth: splitTopView.bounds.width, leadingCover: sidebarCoverWidth)
             let midX = (visibleMinX + visibleMaxX) / 2
             let layout = StaticLayout(tipsView)
             layout.sizeToFit()
@@ -385,8 +385,13 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate, Float
         inspectorSplitViewController?.toggleSidebar(nil)
     }
 
-    @objc func toggleInspectorPanel(_: Any?) {
+    func toggleInspectorPanel() {
         FloatingInspectorPanelLayout.shared.toggleVisibility()
+        if !FloatingInspectorPanelLayout.shared.isVisible {
+            // The hidden cards keep their search field; keys must not go on
+            // into it.
+            view.window?.resignFirstResponder(ifWithin: dashboardController.view)
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.3
             context.allowsImplicitAnimation = true
