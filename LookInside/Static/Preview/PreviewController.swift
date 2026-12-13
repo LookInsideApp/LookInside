@@ -14,6 +14,8 @@ final class PreviewController: BaseViewController, NSGestureRecognizerDelegate, 
     /// How much of the view's leading side the sidebar covers; the preview
     /// centres itself in what is left.
     var leadingCoverWidth: CGFloat = 0
+    /// The floating cards the preview centres beside.
+    var panelLayout: FloatingInspectorPanelLayout = .shared
 
     weak var staticViewController: StaticViewController?
 
@@ -253,7 +255,7 @@ final class PreviewController: BaseViewController, NSGestureRecognizerDelegate, 
         // through their glass.
         let titleBarHeight = NavigationManager.shared.windowTitleBarHeight
         let layout = StaticLayout(previewView)
-        let obstructionWidth = FloatingInspectorPanelLayout.shared.trailingObstructionWidth(containerWidth: view.frame.width, leadingCover: leadingCoverWidth)
+        let obstructionWidth = panelLayout.trailingObstructionWidth(containerWidth: view.frame.width, leadingCover: leadingCoverWidth)
         let trailingCover = max(obstructionWidth - DashboardHorInset - 20, 0)
         let span = Self.previewSpan(contentWidth: view.frame.width, leadingCover: leadingCoverWidth, trailingCover: trailingCover)
         layout.width(span.width)

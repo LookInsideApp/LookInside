@@ -103,6 +103,10 @@ class HierarchyView: BaseView {
     /// when `usesExternalFilterField` is set.
     var externalFilterFieldActivation: (() -> Void)?
 
+    /// Called first by `activateSearchBar()`, so whatever holds the view can
+    /// show it (a collapsed sidebar) before a filter field takes the keys.
+    var filterFieldWillActivate: (() -> Void)?
+
     /// Called with whether the outside filter field takes input, at once
     /// when set and then on every change: not while the hierarchy is
     /// focusing, so it is never in both states at once. The field's owner
@@ -192,6 +196,7 @@ class HierarchyView: BaseView {
 
     /// 激活搜索框
     func activateSearchBar() {
+        filterFieldWillActivate?()
         if usesExternalFilterField {
             externalFilterFieldActivation?()
             return

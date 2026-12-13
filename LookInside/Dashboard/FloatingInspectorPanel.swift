@@ -382,9 +382,6 @@ extension BaseView {
     }
 }
 
-/// A context menu that copies a name as written: the Class and Relation
-/// labels carry zero-width spaces for line breaking, so they are not
-/// selectable and copy through this menu instead.
 extension NSWindow {
     /// Gives up the first responder when it is `view` or inside it (a text
     /// field's field editor is inside the field while editing), so keys stop
@@ -397,6 +394,9 @@ extension NSWindow {
     }
 }
 
+/// A context menu that copies a name as written: the Class and Relation
+/// labels carry zero-width spaces for line breaking, so they are not
+/// selectable and copy through this menu instead.
 @MainActor
 enum DashboardCopyMenu {
     static func menu(copying text: String) -> NSMenu {

@@ -19,6 +19,15 @@ extension HostAppTests {
     struct FloatingInspectorTests {
         /// Runs `body` with a layout over an empty defaults suite that is
         /// removed afterwards.
+        private func withScratchLayoutAsync(_ body: (FloatingInspectorPanelLayout) async throws -> Void) async throws {
+            let suiteName = "FloatingInspectorTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suiteName))
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            try await body(FloatingInspectorPanelLayout(defaults: defaults))
+        }
+
+        /// Runs `body` with a layout over an empty defaults suite that is
+        /// removed afterwards.
         private func withScratchLayout(_ body: (FloatingInspectorPanelLayout, UserDefaults) throws -> Void) throws {
             let suiteName = "FloatingInspectorTests-\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -197,10 +206,10 @@ extension HostAppTests {
 
         /// A read-mode data source over `items`, with preferences of its own.
         private func readDataSource(_ items: [DisplayItem]) -> ReadHierarchyDataSource {
-            let info = HierarchyInfo()
-            info.displayItems = items
+            let hierarchyInfo = HierarchyInfo()
+            hierarchyInfo.displayItems = items
             let file = HierarchyFile()
-            file.hierarchyInfo = info
+            file.hierarchyInfo = hierarchyInfo
             return ReadHierarchyDataSource(file: file, preferenceManager: PreferenceManager())
         }
 
@@ -268,6 +277,104 @@ extension HostAppTests {
             withExtendedLifetime(dataSource) {}
         }
 
+        @Test("the object card shows for a node that has no attribute groups yet")
+        func objectCardShowsForANodeWithoutAttributeGroups() async throws {
+            let item = layerItem(oid: 1)
+            item.attributesGroupList = nil
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            #expect(!objectCard.isHiddenOrHasHiddenAncestor, "the card does not depend on the attribute groups")
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("the object card's thumbnail follows the node being expanded or collapsed")
+        func objectCardThumbnailFollowsExpansion() async throws {
+            let child = layerItem(oid: 2)
+            child.shouldCaptureImage = true
+            child.groupScreenshot = NSImage(size: NSSize(width: 4, height: 4))
+            let item = layerItem(oid: 1)
+            item.subitems = [child]
+            item.shouldCaptureImage = true
+            item.groupScreenshot = NSImage(size: NSSize(width: 4, height: 4))
+            item.soloScreenshot = NSImage(size: NSSize(width: 4, height: 4))
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CALayer") })
+            let thumbnail = try #require(firstSubview(of: NSImageView.self, in: objectCard))
+            let screenshotBefore = item.appropriateScreenshot()
+            #expect(thumbnail.image === screenshotBefore)
+
+            if item.isExpanded {
+                dataSource.collapse(item)
+            } else {
+                dataSource.expand(item)
+            }
+            let screenshotAfter = try #require(item.appropriateScreenshot())
+            try #require(screenshotAfter !== screenshotBefore, "expanding switches between the group and the solo screenshot")
+            #expect(await waitUntil { thumbnail.image === screenshotAfter })
+            withExtendedLifetime(dataSource) {}
+        }
+
+        @Test("leaving the attribute search field ends the search, so the preview takes clicks again")
+        func leavingTheSearchFieldEndsTheAttributeSearch() async throws {
+            let item = layerItem(oid: 1)
+            let dataSource = readDataSource([item])
+            let dashboard = DashboardViewController(readDataSource: dataSource)
+            dashboard.view.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
+            dataSource.selectedItem = item
+            let header = try #require(firstSubview(of: DashboardHeaderView.self, in: dashboard.view))
+            let searchField = try #require(firstSubview(of: NSSearchField.self, in: header))
+
+            searchField.stringValue = "frame"
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: searchField)
+            #expect(header.isActive)
+            #expect(dataSource.shouldAvoidChangingPreviewSelectionDueToDashboardSearch)
+
+            // A click in the preview takes the focus from the field.
+            NotificationCenter.default.post(name: NSControl.textDidEndEditingNotification, object: searchField)
+            #expect(!header.isActive)
+            #expect(await waitUntil { !dataSource.shouldAvoidChangingPreviewSelectionDueToDashboardSearch }, "the preview would ignore every click")
+            withExtendedLifetime(dataSource) {}
+        }
+
+        // MARK: - Windows
+
+        /// A read window over one node, in a window that is never ordered in.
+        private func readWindow(panelLayout: FloatingInspectorPanelLayout) -> (window: NSWindow, viewController: ReadViewController) {
+            let hierarchyInfo = HierarchyInfo()
+            hierarchyInfo.displayItems = [layerItem(oid: 1)]
+            let file = HierarchyFile()
+            file.hierarchyInfo = hierarchyInfo
+            let viewController = ReadViewController(file: file, preferenceManager: PreferenceManager(), panelLayout: panelLayout)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+            window.contentViewController = viewController
+            window.layoutIfNeeded()
+            return (window, viewController)
+        }
+
+        @Test("hiding the cards in one window takes the keys from the cards in every window")
+        func hidingTheCardsTakesTheKeysInEveryWindow() async throws {
+            try await withScratchLayoutAsync { panelLayout in
+                let first = readWindow(panelLayout: panelLayout)
+                let second = readWindow(panelLayout: panelLayout)
+                let secondSearchField = try #require(firstSubview(of: DashboardHeaderView.self, in: second.viewController.view).flatMap { firstSubview(of: NSSearchField.self, in: $0) })
+                second.window.makeFirstResponder(secondSearchField)
+                #expect((second.window.firstResponder as? NSView)?.isDescendant(of: secondSearchField) == true)
+
+                first.viewController.toggleInspectorPanel()
+                #expect(!panelLayout.isVisible)
+                #expect(await waitUntil { (second.window.firstResponder as? NSView)?.isDescendant(of: secondSearchField) != true })
+                withExtendedLifetime((first, second)) {}
+            }
+        }
+
         // MARK: - Sidebar
 
         @available(macOS 26, *)
@@ -301,15 +408,35 @@ extension HostAppTests {
         }
 
         @available(macOS 26, *)
+        @Test("the Filter command shows a collapsed sidebar and its filter field")
+        func filterCommandRevealsACollapsedSidebar() async throws {
+            let dataSource = readDataSource([layerItem(oid: 1)])
+            let hierarchyController = ReadHierarchyController(dataSource: dataSource)
+            let splitViewController = InspectorSplitViewController(hierarchyController: hierarchyController, contentView: NSView())
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+            window.contentViewController = splitViewController
+            window.layoutIfNeeded()
+            let sidebarItem = try #require(splitViewController.splitViewItems.first)
+            let accessory = try #require(sidebarItem.bottomAlignedAccessoryViewControllers.first)
+            let searchField = try #require(firstSubview(of: NSSearchField.self, in: accessory.view) ?? (accessory.view as? NSSearchField))
+            sidebarItem.isCollapsed = true
+
+            hierarchyController.hierarchyView.activateSearchBar()
+            #expect(!sidebarItem.isCollapsed)
+            #expect((window.firstResponder as? NSView)?.isDescendant(of: searchField) == true)
+            withExtendedLifetime((window, hierarchyController)) {}
+        }
+
+        @available(macOS 26, *)
         @Test("the focus tip centres on the content once the sidebar is collapsed")
         func focusTipIgnoresACollapsedSidebar() async throws {
             let child = layerItem(oid: 2)
             let root = layerItem(oid: 1)
             root.subitems = [child]
-            let info = HierarchyInfo()
-            info.displayItems = [root]
+            let hierarchyInfo = HierarchyInfo()
+            hierarchyInfo.displayItems = [root]
             let file = HierarchyFile()
-            file.hierarchyInfo = info
+            file.hierarchyInfo = hierarchyInfo
             let readViewController = ReadViewController(file: file, preferenceManager: PreferenceManager())
             // Never ordered in, so nothing stores the sidebar width.
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)

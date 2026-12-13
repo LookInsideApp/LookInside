@@ -42,6 +42,8 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     private let focusTipView = YellowTipsView()
     private let serverUpgradeTipView = TipsView()
     private let inspectorResizeHandleView = FloatingInspectorResizeHandleView()
+    /// The cards' width and visibility; every window shares `.shared`.
+    private let panelLayout: FloatingInspectorPanelLayout
 
     /// Read by the DEBUG UI snapshots.
     let dashboardController: DashboardViewController
@@ -58,11 +60,13 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     /// children that read the data source and the update manager, so they
     /// are stored first, and the child controllers are created here, in the
     /// order buildContent() used to create them.
-    init(hierarchyDataSource: StaticHierarchyDataSource, asyncUpdateManager: StaticAsyncUpdateManager) {
+    init(hierarchyDataSource: StaticHierarchyDataSource, asyncUpdateManager: StaticAsyncUpdateManager, panelLayout: FloatingInspectorPanelLayout = .shared) {
+        self.panelLayout = panelLayout
         self.hierarchyDataSource = hierarchyDataSource
         self.asyncUpdateManager = asyncUpdateManager
         hierarchyController = StaticHierarchyController(dataSource: hierarchyDataSource)
         viewsPreviewController = PreviewController(dataSource: hierarchyDataSource)
+        viewsPreviewController.panelLayout = panelLayout
         dashboardController = DashboardViewController(staticDataSource: hierarchyDataSource)
         measureController = MeasureController(dataSource: hierarchyDataSource)
         super.init(containerView: nil)
@@ -137,16 +141,22 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         splitTopView.addSubview(inspectorResizeHandleView)
         inspectorResizeHandleView.onDrag = { [weak self] widthChange in
             guard let self else { return }
-            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitTopView.bounds.width, leadingCover: self.inspectorSplitViewController?.sidebarCoverWidth ?? 0)
+            self.panelLayout.resize(by: widthChange, containerWidth: splitTopView.bounds.width, leadingCover: self.inspectorSplitViewController?.sidebarCoverWidth ?? 0)
         }
         notificationObservers.append(NotificationCenter.default.addObserver(
             forName: FloatingInspectorPanelLayout.didChangeNotification,
-            object: nil,
+            object: panelLayout,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.view.needsLayout = true
-                self?.viewsPreviewController.view.needsLayout = true
+                guard let self else { return }
+                self.view.needsLayout = true
+                self.viewsPreviewController.view.needsLayout = true
+                if !self.panelLayout.isVisible {
+                    // Every window's cards hide together; keys must not go
+                    // on into a search field in any of them.
+                    self.view.window?.resignFirstResponder(ifWithin: self.dashboardController.view)
+                }
             }
         })
 
@@ -323,7 +333,6 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
         super.viewDidLayout()
         let windowTitleHeight = NavigationManager.shared.windowTitleBarHeight
         let sidebarCoverWidth = inspectorSplitViewController?.sidebarCoverWidth ?? 0
-        let panelLayout = FloatingInspectorPanelLayout.shared
         let panelFrame = panelLayout.panelFrame(inBounds: splitTopView.bounds, topInset: windowTitleHeight, leadingCover: sidebarCoverWidth)
         dashboardController.view.frame = panelFrame
         dashboardController.view.alphaValue = panelLayout.isVisible ? 1 : 0
@@ -386,12 +395,7 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     }
 
     func toggleInspectorPanel() {
-        FloatingInspectorPanelLayout.shared.toggleVisibility()
-        if !FloatingInspectorPanelLayout.shared.isVisible {
-            // The hidden cards keep their search field; keys must not go on
-            // into it.
-            view.window?.resignFirstResponder(ifWithin: dashboardController.view)
-        }
+        panelLayout.toggleVisibility()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.3
             context.allowsImplicitAnimation = true

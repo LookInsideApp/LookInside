@@ -51,6 +51,13 @@ final class InspectorSplitViewController: NSSplitViewController {
         sidebarItem.maximumThickness = 700
         sidebarItem.canCollapse = true
         sidebarItem.holdingPriority = NSLayoutConstraint.Priority(260)
+        // The Filter command shows a collapsed sidebar before its field takes
+        // the keys.
+        hierarchyController.hierarchyView.filterFieldWillActivate = { [weak sidebarItem] in
+            if let sidebarItem, sidebarItem.isCollapsed {
+                sidebarItem.isCollapsed = false
+            }
+        }
         if #available(macOS 26, *) {
             let hierarchyView = hierarchyController.hierarchyView
             hierarchyView.usesExternalFilterField = true

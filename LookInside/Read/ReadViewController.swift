@@ -26,12 +26,16 @@ final class ReadViewController: BaseViewController {
     private let inspectorResizeHandleView = FloatingInspectorResizeHandleView()
     private var stateObservation: NSKeyValueObservation?
     private var panelLayoutObserver: NSObjectProtocol?
+    /// The cards' width and visibility; every window shares `.shared`.
+    private let panelLayout: FloatingInspectorPanelLayout
 
-    init(file: HierarchyFile, preferenceManager manager: PreferenceManager) {
+    init(file: HierarchyFile, preferenceManager manager: PreferenceManager, panelLayout: FloatingInspectorPanelLayout = .shared) {
+        self.panelLayout = panelLayout
         let dataSource = ReadHierarchyDataSource(file: file, preferenceManager: manager)
         hierarchyDataSource = dataSource
         hierarchyController = ReadHierarchyController(dataSource: dataSource)
         previewController = PreviewController(dataSource: dataSource)
+        previewController.panelLayout = panelLayout
         dashboardController = DashboardViewController(readDataSource: dataSource)
         measureController = MeasureController(dataSource: dataSource)
         inspectorSplitViewController = InspectorSplitViewController(hierarchyController: hierarchyController, contentView: splitRightView)
@@ -69,16 +73,22 @@ final class ReadViewController: BaseViewController {
 
         inspectorResizeHandleView.onDrag = { [weak self] widthChange in
             guard let self else { return }
-            FloatingInspectorPanelLayout.shared.resize(by: widthChange, containerWidth: splitRightView.bounds.width, leadingCover: self.inspectorSplitViewController.sidebarCoverWidth)
+            self.panelLayout.resize(by: widthChange, containerWidth: splitRightView.bounds.width, leadingCover: self.inspectorSplitViewController.sidebarCoverWidth)
         }
         panelLayoutObserver = NotificationCenter.default.addObserver(
             forName: FloatingInspectorPanelLayout.didChangeNotification,
-            object: nil,
+            object: panelLayout,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.view.needsLayout = true
-                self?.previewController.view.needsLayout = true
+                guard let self else { return }
+                self.view.needsLayout = true
+                self.previewController.view.needsLayout = true
+                if !self.panelLayout.isVisible {
+                    // Every window's cards hide together; keys must not go
+                    // on into a search field in any of them.
+                    self.view.window?.resignFirstResponder(ifWithin: self.dashboardController.view)
+                }
             }
         }
 
@@ -106,7 +116,6 @@ final class ReadViewController: BaseViewController {
             previewController.leadingCoverWidth = sidebarCoverWidth
             previewController.view.needsLayout = true
         }
-        let panelLayout = FloatingInspectorPanelLayout.shared
         let panelFrame = panelLayout.panelFrame(inBounds: splitRightView.bounds, topInset: NavigationManager.shared.windowTitleBarHeight, leadingCover: sidebarCoverWidth)
         dashboardController.view.frame = panelFrame
         dashboardController.view.alphaValue = panelLayout.isVisible ? 1 : 0
@@ -160,12 +169,7 @@ final class ReadViewController: BaseViewController {
     }
 
     func toggleInspectorPanel() {
-        FloatingInspectorPanelLayout.shared.toggleVisibility()
-        if !FloatingInspectorPanelLayout.shared.isVisible {
-            // The hidden cards keep their search field; keys must not go on
-            // into it.
-            view.window?.resignFirstResponder(ifWithin: dashboardController.view)
-        }
+        panelLayout.toggleVisibility()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.3
             context.allowsImplicitAnimation = true

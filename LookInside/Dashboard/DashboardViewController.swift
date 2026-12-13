@@ -39,6 +39,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     private let readDataSource: ReadHierarchyDataSource?
 
     private var selectedItemObservation: NSKeyValueObservation?
+    private var displayedItemsObservation: NSKeyValueObservation?
     private var sectionShowingObserver: NSObjectProtocol?
     private var dataSourceSubscriptions: [SyncSubscription] = []
 
@@ -142,14 +143,22 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
             observeSelectedItem(of: readDataSource)
         }
 
-        // The hierarchy's and the preview's context menus take a node out of
-        // the preview too; the object card shows that.
+        // What the object card shows also changes without a new selection:
+        // the hierarchy's and the preview's context menus take a node out of
+        // the preview, expanding a node switches its thumbnail to the solo
+        // screenshot, a refresh changes whether it is hidden.
         if let dataSource = currentDataSource() {
             dataSourceSubscriptions.append(dataSource.itemDidChangeNoPreview.observe { [weak self] in
-                guard let self else { return }
-                renderObjectCard()
-                view.needsLayout = true
+                self?.refreshObjectCard()
             })
+            dataSourceSubscriptions.append(dataSource.itemDidChangeHiddenAlphaValue.observe { [weak self] _ in
+                self?.refreshObjectCard()
+            })
+            displayedItemsObservation = dataSource.observe(\.displayingFlatItems, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    self?.refreshObjectCard()
+                }
+            }
         }
 
         sectionShowingObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name(NotificationName_DidChangeSectionShowing), object: nil, queue: .main) { [weak self] _ in
@@ -187,7 +196,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
         searchBarBackgroundView.frame = NSRect(x: 0, y: 0, width: contentWidth, height: searchBarHeight)
         headerView.frame = searchBarBackgroundView.frame.insetBy(dx: 7, dy: 0)
 
-        let topInset = searchBarHeight + verMargin
+        let topInset = headerView.isHidden ? 0 : searchBarHeight + verMargin
         if abs(scrollView.contentInsets.top - topInset) > 0.5 {
             scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: margin, right: 0)
             scrollView.scrollerInsets = NSEdgeInsets(top: topInset, left: 0, bottom: margin, right: 0)
@@ -252,11 +261,9 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
         renderObjectCard()
         searchBarBackgroundView.isHidden = list.isEmpty
         headerView.isHidden = list.isEmpty
-        if list.isEmpty {
-            scrollView.isHidden = true
-            return
-        }
-        scrollView.isHidden = false
+        // The object card does not need the attribute groups: it shows as
+        // soon as a node is selected, before its details arrive.
+        scrollView.isHidden = currentDataSource()?.selectedItem == nil
 
         var needlessViews = Array(cardViews.values)
         for group in list {
@@ -289,6 +296,11 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
         if headerView.isActive {
             objectCardView.isHidden = true
         }
+    }
+
+    private func refreshObjectCard() {
+        renderObjectCard()
+        view.needsLayout = true
     }
 
     func reloadCurrentDisplayItem() {

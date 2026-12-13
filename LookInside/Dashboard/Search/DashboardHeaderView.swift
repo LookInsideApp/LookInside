@@ -80,10 +80,10 @@ final class DashboardHeaderView: BaseView, NSSearchFieldDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.inputDebounceInterval, execute: workItem)
     }
 
+    /// Leaving the field ends the search, whatever it holds: while the
+    /// search is active the preview ignores clicks.
     func controlTextDidEndEditing(_: Notification) {
-        if searchField.stringValue.isEmpty {
-            isActive = false
-        }
+        isActive = false
     }
 
     func searchFieldDidEndSearching(_: NSSearchField) {
