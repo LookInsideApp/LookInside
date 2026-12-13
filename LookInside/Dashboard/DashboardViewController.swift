@@ -39,7 +39,6 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     private let readDataSource: ReadHierarchyDataSource?
 
     private var selectedItemObservation: NSKeyValueObservation?
-    private var displayedItemsObservation: NSKeyValueObservation?
     private var sectionShowingObserver: NSObjectProtocol?
     private var dataSourceSubscriptions: [SyncSubscription] = []
 
@@ -145,8 +144,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
 
         // What the object card shows also changes without a new selection:
         // the hierarchy's and the preview's context menus take a node out of
-        // the preview, expanding a node switches its thumbnail to the solo
-        // screenshot, a refresh changes whether it is hidden.
+        // the preview, a refresh changes whether it is hidden.
         if let dataSource = currentDataSource() {
             dataSourceSubscriptions.append(dataSource.itemDidChangeNoPreview.observe { [weak self] in
                 self?.refreshObjectCard()
@@ -154,11 +152,6 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
             dataSourceSubscriptions.append(dataSource.itemDidChangeHiddenAlphaValue.observe { [weak self] _ in
                 self?.refreshObjectCard()
             })
-            displayedItemsObservation = dataSource.observe(\.displayingFlatItems, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated {
-                    self?.refreshObjectCard()
-                }
-            }
         }
 
         sectionShowingObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name(NotificationName_DidChangeSectionShowing), object: nil, queue: .main) { [weak self] _ in
