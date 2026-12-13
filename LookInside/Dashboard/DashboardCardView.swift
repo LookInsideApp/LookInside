@@ -63,7 +63,7 @@ protocol DashboardCardViewDelegate: AnyObject {
 /// One attribute group as a card: a title that collapses it, the shown
 /// sections, and a "more" button that offers the hidden sections in a
 /// panel beside the window.
-final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAccessoryWindowControllerDelegate {
+final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDelegate {
     private static let cornerRadius: CGFloat = 20
     private static let horizontalPadding = DashboardCardTitleControl.horizontalPadding
 
@@ -80,7 +80,8 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
 
     private let sectionViewPool = DashboardSectionViewPool()
     private var sectionViews: [DashboardSectionView] = []
-    private var accessoryWindowController: DashboardAccessoryWindowController?
+    /// The list the More Sections button opens, while it is shown.
+    private var sectionPickerPopover: NSPopover?
 
     weak var dashboardViewController: DashboardViewController?
     weak var delegate: DashboardCardViewDelegate?
@@ -168,6 +169,8 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
     }
 
     private func setHoverControlsVisible(_ isVisible: Bool) {
+        // The open list points at the button.
+        let isVisible = isVisible || sectionPickerPopover?.isShown == true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             detailButton.animator().alphaValue = isVisible ? 1 : 0
@@ -228,11 +231,6 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
             sectionView.dashboardViewController = dashboardViewController
             sectionView.attrSection = section
             sectionView.showTopSeparator = idx > 0
-            sectionView.manageState = accessoryWindowController == nil ? .none : .canRemove
-        }
-
-        if accessoryWindowController != nil {
-            renderAccessoryWindowController()
         }
 
         if attrGroup.identifier == AttributesGroup.Identifier.relation {
@@ -488,16 +486,17 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
     // MARK: - UserActionManagerDelegate
 
     func userActionManager(_: UserActionManager, didAct type: UserActionType) {
-        guard let accessoryWindowController else { return }
-        guard [.previewOperation, .dashboardClick, .selectedItemChange].contains(type) else { return }
-        accessoryWindowController.close()
+        guard let sectionPickerPopover, sectionPickerPopover.isShown else { return }
+        // The list belongs to the selected node's group.
+        guard [.previewOperation, .selectedItemChange].contains(type) else { return }
+        sectionPickerPopover.close()
     }
 
-    // MARK: - Accessory
+    // MARK: - Sections
 
     @objc private func handleClickDetailButton() {
-        if let accessoryWindowController {
-            accessoryWindowController.close()
+        if let sectionPickerPopover, sectionPickerPopover.isShown {
+            sectionPickerPopover.close()
             return
         }
 
@@ -509,58 +508,21 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardAcc
         }
 
         guard let attrGroup else { return }
-        let controller = DashboardAccessoryWindowController(dashboardController: dashboardViewController, group: attrGroup.identifier)
-        controller.delegate = self
-        accessoryWindowController = controller
-
-        renderAccessoryWindowController()
-
-        if let panel = controller.window {
-            window?.addChildWindow(panel, ordered: .above)
-        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = DashboardSectionPickerViewController(group: attrGroup)
+        popover.delegate = self
+        sectionPickerPopover = popover
+        // Toward the preview: the cards sit at the window's trailing edge.
+        popover.show(relativeTo: detailButton.bounds, of: detailButton, preferredEdge: .minX)
     }
 
-    private func renderAccessoryWindowController() {
-        guard let controller = accessoryWindowController, let attrGroup else {
-            assertionFailure()
-            return
-        }
+    // MARK: - NSPopoverDelegate
 
-        sectionViews.forEach { $0.manageState = .canRemove }
-
-        let allSections = attrGroup.identifier.flatMap { DashboardBlueprint.sectionIdentifiers(in: $0) } ?? []
-        let hiddenSections = allSections.filter { !PreferenceManager.shared.isSectionShowing($0) }
-        if hiddenSections.isEmpty {
-            controller.window?.contentView?.isHidden = true
-            return
-        }
-        controller.window?.contentView?.isHidden = false
-
-        let sections = hiddenSections.compactMap { sectionIdentifier in
-            (attrGroup.attrSections ?? []).first { $0.identifier == sectionIdentifier }
-        }
-        let contentSize = controller.render(attrSections: sections)
-
-        guard let window else { return }
-        // Top-left origin: 0 when the card's top is the window's top.
-        let selfFrameInWindow = window.contentView?.convert(frame, from: superview) ?? .zero
-        // Bottom-left origin, in screen coordinates.
-        let selfWindowFrame = window.frame
-        // Kept above the bottom of the screen.
-        let panelY = max(selfWindowFrame.origin.y + (selfWindowFrame.size.height - selfFrameInWindow.origin.y) - contentSize.height, 0)
-        var panelX = selfWindowFrame.maxX + 5
-        if panelX + contentSize.width > (window.screen?.frame.size.width ?? 0) {
-            // Kept within the right edge of the screen: placed to the left.
-            panelX = selfWindowFrame.origin.x + selfFrameInWindow.minX - contentSize.width - 5
-        }
-        // Screen coordinates even though the panel is a child window: a
-        // y of 0 puts the panel's bottom on the screen's bottom.
-        controller.window?.setFrame(NSRect(x: panelX, y: panelY, width: contentSize.width, height: contentSize.height), display: true)
-    }
-
-    func dashboardAccessoryWindowControllerWillClose(_: DashboardAccessoryWindowController) {
-        sectionViews.forEach { $0.manageState = .none }
-        accessoryWindowController = nil
+    func popoverDidClose(_ notification: Notification) {
+        guard (notification.object as? NSPopover) === sectionPickerPopover else { return }
+        sectionPickerPopover = nil
+        setHoverControlsVisible(false)
     }
 
     private func shouldShowDetailButton(group: AttributesGroup.Identifier?) -> Bool {
