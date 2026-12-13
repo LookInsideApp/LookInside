@@ -95,6 +95,7 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
                 systemSymbolName: isCollapsed ? "chevron.right" : "chevron.down",
                 accessibilityDescription: nil
             )
+            needsLayout = true
         }
     }
 
@@ -142,6 +143,14 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, NSPopoverDel
         }
 
         guard attrGroup != nil, !sectionViews.isEmpty else { return }
+
+        // The card does not clip (its glass keeps its shadow), so a collapsed
+        // card hides its sections rather than leaving them over the cards
+        // below.
+        for view in sectionViews where view.isHidden != isCollapsed {
+            view.isHidden = isCollapsed
+        }
+        guard !isCollapsed else { return }
 
         var y = contentsY
         for view in sectionViews {

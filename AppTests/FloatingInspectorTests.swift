@@ -395,6 +395,47 @@ extension HostAppTests {
             withExtendedLifetime(dataSource) {}
         }
 
+        @Test("a collapsed card hides its sections instead of drawing them over the cards below")
+        func collapsedCardHidesItsSections() throws {
+            // Read only: a section the user's settings show on the card.
+            let shownSections = DashboardBlueprint.groupIdentifiers.compactMap { group -> (AttributesGroup.Identifier, AttributesSection.Identifier)? in
+                guard let section = DashboardBlueprint.sectionIdentifiers(in: group)?.first(where: { PreferenceManager.shared.isSectionShowing($0) }) else {
+                    return nil
+                }
+                return (group, section)
+            }
+            let (groupIdentifier, sectionIdentifier) = try #require(shownSections.first)
+            let attribute = InspectedAttribute()
+            attribute.identifier = DashboardBlueprint.attributeIdentifiers(in: sectionIdentifier)?.first
+            attribute.attrType = .double
+            attribute.value = NSNumber(value: 1)
+            let section = AttributesSection()
+            section.identifier = sectionIdentifier
+            section.attributes = [attribute]
+            let group = AttributesGroup()
+            group.identifier = groupIdentifier
+            group.attrSections = [section]
+
+            let card = DashboardCardView(frame: CGRect(x: 0, y: 0, width: 320, height: 300))
+            card.attrGroup = group
+            card.render()
+            card.layoutSubtreeIfNeeded()
+            let sectionViews = card.subviews.compactMap { $0 as? DashboardSectionView }
+            try #require(!sectionViews.isEmpty)
+            #expect(sectionViews.allSatisfy { !$0.isHidden })
+
+            card.isCollapsed = true
+            card.setFrameSize(card.sizeThatFits(NSSize(width: 320, height: CGFloat.greatestFiniteMagnitude)))
+            card.layoutSubtreeIfNeeded()
+            #expect(card.frame.height == 44)
+            #expect(sectionViews.allSatisfy { $0.isHidden }, "the card does not clip, so its sections would show below it")
+
+            card.isCollapsed = false
+            card.setFrameSize(card.sizeThatFits(NSSize(width: 320, height: CGFloat.greatestFiniteMagnitude)))
+            card.layoutSubtreeIfNeeded()
+            #expect(sectionViews.allSatisfy { !$0.isHidden })
+        }
+
         // MARK: - Windows
 
         /// A read window over one node, in a window that is never ordered in.
