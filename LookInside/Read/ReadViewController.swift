@@ -29,7 +29,9 @@ final class ReadViewController: BaseViewController {
     /// The cards' width and visibility; every window shares `.shared`.
     private let panelLayout: FloatingInspectorPanelLayout
 
-    init(file: HierarchyFile, preferenceManager manager: PreferenceManager, panelLayout: FloatingInspectorPanelLayout = .shared) {
+    /// `panelLayout` is for tests; windows share `FloatingInspectorPanelLayout.shared`.
+    init(file: HierarchyFile, preferenceManager manager: PreferenceManager, panelLayout: FloatingInspectorPanelLayout? = nil) {
+        let panelLayout = panelLayout ?? .shared
         self.panelLayout = panelLayout
         let dataSource = ReadHierarchyDataSource(file: file, preferenceManager: manager)
         hierarchyDataSource = dataSource

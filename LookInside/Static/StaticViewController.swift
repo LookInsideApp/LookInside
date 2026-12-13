@@ -60,7 +60,9 @@ final class StaticViewController: BaseViewController, NSSplitViewDelegate {
     /// children that read the data source and the update manager, so they
     /// are stored first, and the child controllers are created here, in the
     /// order buildContent() used to create them.
-    init(hierarchyDataSource: StaticHierarchyDataSource, asyncUpdateManager: StaticAsyncUpdateManager, panelLayout: FloatingInspectorPanelLayout = .shared) {
+    /// `panelLayout` is for tests; windows share `FloatingInspectorPanelLayout.shared`.
+    init(hierarchyDataSource: StaticHierarchyDataSource, asyncUpdateManager: StaticAsyncUpdateManager, panelLayout: FloatingInspectorPanelLayout? = nil) {
+        let panelLayout = panelLayout ?? .shared
         self.panelLayout = panelLayout
         self.hierarchyDataSource = hierarchyDataSource
         self.asyncUpdateManager = asyncUpdateManager
