@@ -39,11 +39,15 @@ final class FloatingInspectorPanelLayout {
     /// The width of the cards, without the margins.
     private(set) var width: CGFloat
     private(set) var isVisible: Bool
+    private let defaults: UserDefaults
 
-    private init() {
-        let storedWidth = UserDefaults.standard.double(forKey: Self.widthDefaultsKey)
+    /// Reads the remembered width and visibility from `defaults`; every
+    /// window shares the instance on `.standard`.
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let storedWidth = defaults.double(forKey: Self.widthDefaultsKey)
         width = storedWidth > 0 ? min(max(storedWidth, Self.minimumWidth), Self.maximumWidth) : Self.defaultWidth
-        isVisible = UserDefaults.standard.object(forKey: Self.isVisibleDefaultsKey) as? Bool ?? true
+        isVisible = defaults.object(forKey: Self.isVisibleDefaultsKey) as? Bool ?? true
     }
 
     /// How much of the preview's trailing side the panel covers, margins
@@ -60,13 +64,13 @@ final class FloatingInspectorPanelLayout {
         let newWidth = min(max(width + widthChange, Self.minimumWidth), maximumWidth)
         guard abs(newWidth - width) >= 0.5 else { return }
         width = newWidth
-        UserDefaults.standard.set(Double(width), forKey: Self.widthDefaultsKey)
+        defaults.set(Double(width), forKey: Self.widthDefaultsKey)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
     func toggleVisibility() {
         isVisible.toggle()
-        UserDefaults.standard.set(isVisible, forKey: Self.isVisibleDefaultsKey)
+        defaults.set(isVisible, forKey: Self.isVisibleDefaultsKey)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 

@@ -231,6 +231,17 @@ final class PreviewController: BaseViewController, NSGestureRecognizerDelegate, 
         previewView.render(displayItems: validItems, discardCache: true)
     }
 
+    /// The horizontal span of the preview view in a content view
+    /// `contentWidth` wide: centred on the part `leadingCover` and
+    /// `trailingCover` leave visible, and wide enough to still cover the
+    /// whole content view, so what is dragged under the sidebar or the cards
+    /// shows through their glass.
+    static func previewSpan(contentWidth: CGFloat, leadingCover: CGFloat, trailingCover: CGFloat) -> (originX: CGFloat, width: CGFloat) {
+        let centerX = (leadingCover + contentWidth - trailingCover) / 2
+        let halfWidth = max(centerX, contentWidth - centerX)
+        return (centerX - halfWidth, halfWidth * 2)
+    }
+
     override func viewDidLayout() {
         super.viewDidLayout()
 
@@ -243,10 +254,9 @@ final class PreviewController: BaseViewController, NSGestureRecognizerDelegate, 
         let titleBarHeight = NavigationManager.shared.windowTitleBarHeight
         let layout = StaticLayout(previewView)
         let trailingCover = max(FloatingInspectorPanelLayout.shared.trailingObstructionWidth - DashboardHorInset - 20, 0)
-        let centerX = (leadingCoverWidth + view.frame.width - trailingCover) / 2
-        let halfWidth = max(centerX, view.frame.width - centerX)
-        layout.width(halfWidth * 2)
-        layout.x(centerX - halfWidth)
+        let span = Self.previewSpan(contentWidth: view.frame.width, leadingCover: leadingCoverWidth, trailingCover: trailingCover)
+        layout.width(span.width)
+        layout.x(span.originX)
         layout.height(view.frame.height + titleBarHeight)
         layout.y(0)
 
