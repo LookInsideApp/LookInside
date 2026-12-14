@@ -180,3 +180,26 @@ final class AppHelper {
     // Frame validation moved into LookinCore as `CGRect.isUsable`, next to the
     // calculateFrameToRoot walk that consumes it.
 }
+
+extension NSScrollView {
+    /// Whether a scroll view inside another passes on the scroll events it
+    /// can no longer use — nothing left to scroll that way — to its next
+    /// responder, so the enclosing scroll view scrolls instead. Without it a
+    /// text value or a JSON tree on a card keeps every scroll made over it,
+    /// and the cards stop scrolling under the pointer.
+    ///
+    /// AppKit's private `autoforwardsScrollWheelEvents`, the flag Xcode,
+    /// Finder and AppKit's own menu scroll view set; AppKitPlus publishes it
+    /// under this name. It exists on every macOS the Host supports, but is
+    /// left alone should a later one drop it.
+    var forwardsScrollEventsAtEdges: Bool {
+        get {
+            guard responds(to: NSSelectorFromString("autoforwardsScrollWheelEvents")) else { return false }
+            return value(forKey: "autoforwardsScrollWheelEvents") as? Bool ?? false
+        }
+        set {
+            guard responds(to: NSSelectorFromString("setAutoforwardsScrollWheelEvents:")) else { return }
+            setValue(newValue, forKey: "autoforwardsScrollWheelEvents")
+        }
+    }
+}

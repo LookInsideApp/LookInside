@@ -18,7 +18,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     /// Read by the DEBUG UI snapshots.
     let scrollView = NSScrollView()
     private let documentView = BaseView()
-    private let cardContainerView = BaseView()
+    private let cardContainerView = DashboardCardContainerView()
     private let searchContainerView = BaseView()
     private let headerView = DashboardHeaderView()
     /// The glass behind the search, pinned above the scrolling cards.
@@ -26,6 +26,13 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     /// The selected object's own card, first in the column.
     private let objectCardView = DashboardObjectCardView()
     private var hasScrolledToTop = false
+    /// How long the previous node's cards stay while a newly selected
+    /// node's attribute groups are on their way; when they are later, the
+    /// cards go until they arrive.
+    var attributeGroupsWaitLimit: Duration = .milliseconds(500)
+    /// Counts selections, so a wait that runs out drops the kept cards only
+    /// for the selection that started it.
+    private var selectionCount = 0
 
     private var groupList: [AttributesGroup] = []
     /// Keyed by `AttributesGroup.uniqueKey`.
@@ -166,9 +173,32 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
     private func observeSelectedItem(of dataSource: HierarchyDataSource) {
         selectedItemObservation = dataSource.observe(\.selectedItem, options: [.initial, .new]) { [weak self] _, _ in
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.reload(groupList: self.groupList(for: self.currentDataSource()?.selectedItem))
+                self?.selectedItemDidChange()
             }
+        }
+    }
+
+    /// A node selected in a live window gets its attribute groups from the
+    /// inspected app (selected-node-attributes-plan.md). Hiding the cards
+    /// until they arrive would make the column collapse and grow back on
+    /// every click, so the previous node's cards stay, taking no clicks,
+    /// while the object card already shows the new node; the groups' arrival
+    /// replaces them, or the wait limit takes them away.
+    private func selectedItemDidChange() {
+        selectionCount += 1
+        let item = currentDataSource()?.selectedItem
+        guard let item, staticDataSource != nil, item.canFetchDetails, !item.hasEveryAttributeGroup, !groupList.isEmpty else {
+            reload(groupList: groupList(for: item))
+            return
+        }
+        cardContainerView.takesClicks = false
+        refreshObjectCard()
+        let selection = selectionCount
+        let waitLimit = attributeGroupsWaitLimit
+        Task { [weak self] in
+            try? await Task.sleep(for: waitLimit)
+            guard let self, selectionCount == selection, !cardContainerView.takesClicks else { return }
+            reloadCurrentDisplayItem()
         }
     }
 
@@ -250,6 +280,7 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
 
     private func reload(groupList list: [AttributesGroup]) {
         groupList = list
+        cardContainerView.takesClicks = true
 
         renderObjectCard()
         searchBarBackgroundView.isHidden = list.isEmpty
@@ -561,5 +592,15 @@ final class DashboardViewController: BaseViewController, DashboardCardViewDelega
                 }
             }
         }
+    }
+}
+
+/// The column of attribute cards. While it still holds the previous node's
+/// cards, clicks pass through it.
+private final class DashboardCardContainerView: BaseView {
+    var takesClicks = true
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        takesClicks ? super.hitTest(point) : nil
     }
 }

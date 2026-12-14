@@ -36,6 +36,8 @@ final class DashboardAttributeTextView: DashboardAttributeView, NSTextViewDelega
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = false
         scrollView.hasHorizontalScroller = false
+        // A scroll the text cannot take scrolls the cards.
+        scrollView.forwardsScrollEventsAtEdges = true
         textView.font = DashboardStyle.font(12)
         textView.drawsBackground = false
         textView.textContainerInset = NSSize(width: 2, height: 4)
