@@ -504,6 +504,137 @@ extension HostAppTests {
             view.subviews + view.subviews.flatMap(allSubviews(of:))
         }
 
+        /// A live data source over `items`, with preferences of its own.
+        private func staticDataSource(_ items: [DisplayItem]) -> StaticHierarchyDataSource {
+            let dataSource = StaticHierarchyDataSource(preferenceManager: PreferenceManager())
+            let info = HierarchyInfo()
+            info.appInfo = InspectedAppInfo()
+            info.appInfo?.screenScale = 2
+            info.displayItems = items
+            dataSource.reload(with: info, keepState: false)
+            return dataSource
+        }
+
+        /// A Class group holding one string attribute; a layer node gets
+        /// its blueprint groups in one of these.
+        private func classGroup(value: String) -> AttributesGroup {
+            let attribute = InspectedAttribute()
+            attribute.identifier = InspectedAttribute.Identifier.Class.Class.class
+            attribute.attrType = .nsString
+            attribute.value = value
+            let section = AttributesSection()
+            section.identifier = AttributesSection.Identifier.Class.class
+            section.attributes = [attribute]
+            let group = AttributesGroup()
+            group.identifier = AttributesGroup.Identifier.class
+            group.attrSections = [section]
+            return group
+        }
+
+        @Test("selecting a node whose details are on their way keeps the cards until they arrive")
+        func newSelectionKeepsTheCardsUntilItsDetailsArrive() async throws {
+            let first = layerItem(oid: 1)
+            first.attributesGroupList = [classGroup(value: "First")]
+            // A refresh brings a displayed row no blueprint groups; selecting
+            // it asks for them.
+            let second = layerItem(oid: 2)
+            second.layerObject?.classChainList = ["CAShapeLayer", "CALayer", "NSObject"]
+            second.attributesGroupList = []
+            let dataSource = staticDataSource([first, second])
+            let dashboard = DashboardViewController(staticDataSource: dataSource)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+            window.contentViewController = dashboard
+            dataSource.selectedItem = first
+            let card = try #require(await waitForCard(of: .class, in: dashboard))
+            let objectCard = try #require(firstSubview(of: DashboardObjectCardView.self, in: dashboard.view))
+            dashboard.view.layoutSubtreeIfNeeded()
+            let heightBefore = card.frame.height
+
+            dataSource.selectedItem = second
+            // The object card follows the selection at once.
+            #expect(await waitUntil { labelTexts(in: objectCard).contains("CAShapeLayer") })
+            try await Task.sleep(for: .milliseconds(100))
+            dashboard.view.layoutSubtreeIfNeeded()
+            #expect(!card.isHidden, "the cards would vanish and come back once the details arrive")
+            #expect(card.frame.height == heightBefore)
+            // The values are the previous node's: they take no clicks.
+            let container = try #require(card.superview)
+            let cardCentre = container.convert(NSPoint(x: card.frame.midX, y: card.frame.midY), to: container.superview)
+            #expect(container.hitTest(cardCentre) == nil)
+
+            let detail = DisplayItemDetail()
+            detail.displayItemOid = 2
+            detail.attributesGroupList = [classGroup(value: "Second")]
+            dataSource.modify(with: detail)
+            #expect(await waitUntil { card.attrGroup === second.attributesGroupList?.first })
+            dashboard.view.layoutSubtreeIfNeeded()
+            #expect(!card.isHidden)
+            #expect(container.hitTest(cardCentre) != nil, "the new node's values take clicks again")
+            withExtendedLifetime((dataSource, window)) {}
+        }
+
+        @Test("the kept cards go once the details are late")
+        func keptCardsGoWhenTheDetailsAreLate() async throws {
+            let first = layerItem(oid: 1)
+            first.attributesGroupList = [classGroup(value: "First")]
+            let second = layerItem(oid: 2)
+            second.attributesGroupList = []
+            let dataSource = staticDataSource([first, second])
+            let dashboard = DashboardViewController(staticDataSource: dataSource)
+            dashboard.attributeGroupsWaitLimit = .milliseconds(50)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 900), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+            window.contentViewController = dashboard
+            dataSource.selectedItem = first
+            let card = try #require(await waitForCard(of: .class, in: dashboard))
+
+            dataSource.selectedItem = second
+            #expect(await waitUntil { card.isHidden }, "the previous node's values would stay under the new node")
+            withExtendedLifetime((dataSource, window)) {}
+        }
+
+        // MARK: - Scrolling
+
+        /// A scroll view that counts the scroll events reaching it instead of
+        /// scrolling.
+        private final class ScrollEventCountingScrollView: NSScrollView {
+            var receivedEventCount = 0
+
+            override func scrollWheel(with _: NSEvent) {
+                receivedEventCount += 1
+            }
+        }
+
+        @Test(
+            "scrolling over a value that has nothing more to scroll scrolls the cards",
+            arguments: [InspectedAttribute.ValueType.nsString, .json]
+        )
+        func scrollingOverAValueScrollsTheCards(valueType: InspectedAttribute.ValueType) throws {
+            let attribute = InspectedAttribute()
+            attribute.attrType = valueType
+            attribute.value = valueType == .json ? "{\"key\": 1}" : "identity"
+            let attributeViewClass = try #require(DashboardSectionView.attrViewClass(for: valueType, identifier: nil))
+            let attributeView = attributeViewClass.init(frame: CGRect(x: 20, y: 20, width: 300, height: 40))
+            attributeView.attribute = attribute
+
+            // In a window that is never shown, inside a scroll view standing
+            // in for the cards'.
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+            let cardsScrollView = ScrollEventCountingScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+            let documentView = BaseView(frame: CGRect(x: 0, y: 0, width: 400, height: 2000))
+            cardsScrollView.documentView = documentView
+            documentView.addSubview(attributeView)
+            window.contentView = cardsScrollView
+            attributeView.layoutSubtreeIfNeeded()
+
+            let pointedView = try #require(attributeView.hitTest(NSPoint(x: attributeView.frame.midX, y: attributeView.frame.midY)))
+            // One notch of a mouse wheel, scrolling down.
+            let wheelEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -1, wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:)))
+            pointedView.scrollWheel(with: wheelEvent)
+
+            #expect(cardsScrollView.receivedEventCount == 1, "\(type(of: pointedView)) kept the event")
+            withExtendedLifetime(window) {}
+        }
+
         // MARK: - Windows
 
         /// A read window over one node, in a window that is never ordered in.

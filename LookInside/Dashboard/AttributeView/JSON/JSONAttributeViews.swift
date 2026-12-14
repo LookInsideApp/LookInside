@@ -83,6 +83,9 @@ final class JSONAttributeContentView: BaseView, TableViewDelegate, TableViewData
         tableView.adjustsHoverAutomatically = false
         tableView.automaticallyAdjustsContentInsets = false
         tableView.contentInsets = bigFont ? NSEdgeInsets(top: 5, left: 0, bottom: 5, right: 0) : NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+        // On a card the tree is as tall as its rows: a scroll up or down
+        // scrolls the cards.
+        tableView.forwardsScrollEventsAtEdges = true
         addSubview(tableView)
     }
 
