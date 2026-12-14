@@ -12,11 +12,14 @@ extension NumberInputView {
 }
 
 enum NumberInputViewStyle: UInt {
-    /// The title sits inside the field: a one-letter axis (X, Y, W, H…) on
-    /// its left as a prefix, a longer title on its right.
+    /// The title sits inside the field: a component symbol of one or two
+    /// characters (X, W, tx…) on its left as a prefix, a longer title on its
+    /// right.
     case horizontal
     /// The title sits under the field.
     case vertical
+    /// The title sits over the field, as a column heading.
+    case verticalTitleAbove
 }
 
 /// A Dashboard number field with a short title.
@@ -76,7 +79,7 @@ class NumberInputView: BaseView {
 
     override func layout() {
         super.layout()
-        textFieldView.frameLayout.fullWidth().height(NumberInputView.horizontalHeight)
+        textFieldView.frameLayout.fullWidth().height(NumberInputView.horizontalHeight).y(0)
         switch viewStyle {
         case .horizontal:
             var insets = textFieldView.insets
@@ -94,6 +97,9 @@ class NumberInputView: BaseView {
             // Clamped to the column width, so a title wider than its column
             // no longer overlaps whatever sits to its left and right.
             titleLabel.frameLayout.width(frame.width).heightToFit().x(0).y(textFieldView.frame.maxY + 3)
+        case .verticalTitleAbove:
+            titleLabel.frameLayout.width(frame.width).heightToFit().x(0).y(0)
+            textFieldView.frameLayout.y(titleLabel.frame.maxY + 3)
         }
     }
 
@@ -102,7 +108,7 @@ class NumberInputView: BaseView {
         switch viewStyle {
         case .horizontal:
             size.height = NumberInputView.horizontalHeight
-        case .vertical:
+        case .vertical, .verticalTitleAbove:
             size.height = NumberInputView.verticalHeight
         }
         return size
@@ -113,7 +119,7 @@ class NumberInputView: BaseView {
         case .horizontal:
             textFieldView.textField.alignment = .left
             textFieldView.insets = NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3)
-        case .vertical:
+        case .vertical, .verticalTitleAbove:
             textFieldView.textField.alignment = .center
             textFieldView.insets = NSEdgeInsets(top: 2, left: 0, bottom: 2, right: 0)
         }
@@ -135,20 +141,21 @@ class NumberInputView: BaseView {
         }
     }
 
-    /// A one-letter title in the horizontal style reads as the value's axis
-    /// and leads the field.
+    /// A title of one or two characters in the horizontal style names the
+    /// value's component (an axis such as X, or a transform's tx) and leads
+    /// the field.
     private var titleIsPrefix: Bool {
-        viewStyle == .horizontal && ((title ?? "") as NSString).length == 1
+        viewStyle == .horizontal && (1 ... 2).contains(((title ?? "") as NSString).length)
     }
 
     private func updateTitleLabelFontAndColor() {
         if viewStyle == .horizontal {
-            if ((title ?? "") as NSString).length > 1 {
-                titleLabel.textColor = NSColor(named: "DashboardCardValueColor")
-                titleLabel.font = NSFont.systemFont(ofSize: 12)
-            } else {
+            if titleIsPrefix {
                 titleLabel.textColor = NSColor(named: "DashboardInputAccessoryColor")
                 titleLabel.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+            } else {
+                titleLabel.textColor = NSColor(named: "DashboardCardValueColor")
+                titleLabel.font = NSFont.systemFont(ofSize: 12)
             }
         } else {
             titleLabel.font = NSFont.systemFont(ofSize: 11)

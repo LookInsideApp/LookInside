@@ -132,6 +132,7 @@
 				Dashboard/AttributeView/DashboardAttributeStringArrayView.swift,
 				Dashboard/AttributeView/DashboardAttributeSwitchView.swift,
 				Dashboard/AttributeView/DashboardAttributeTextView.swift,
+				Dashboard/AttributeView/DashboardAttributeTransformViews.swift,
 				Dashboard/AttributeView/DashboardAttributeView.swift,
 				Dashboard/AttributeView/JSON/JSONAttributeItem.swift,
 				Dashboard/AttributeView/JSON/JSONAttributeViews.swift,
