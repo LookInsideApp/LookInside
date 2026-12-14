@@ -125,7 +125,7 @@ final class DashboardAttributeNumberInputView: DashboardAttributeView, NSTextFie
         switch inputView.viewStyle {
         case .horizontal:
             size.height = DashboardMetrics.numberInputHorizontalHeight
-        case .vertical:
+        case .vertical, .verticalTitleAbove:
             size.height = DashboardMetrics.numberInputVerticalHeight
         @unknown default:
             assertionFailure()

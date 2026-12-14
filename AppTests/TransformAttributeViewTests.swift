@@ -95,6 +95,11 @@ extension HostAppTests {
             view.layoutSubtreeIfNeeded()
         }
 
+        /// The short title shown above the fields, if any.
+        private func shownTitle(of view: NSView) -> String? {
+            view.subviews.compactMap { $0 as? TextLabel }.first { !$0.isHidden }?.stringValue
+        }
+
         /// The view's shown fields, in reading order.
         private func shownFields(of view: NSView) -> [NumberInputView] {
             view.subviews.compactMap { $0 as? NumberInputView }
@@ -110,14 +115,19 @@ extension HostAppTests {
             let fields = shownFields(of: view)
             #expect(fields.map(\.title) == ["a", "b", "c", "d", "tx", "ty"])
             #expect(fields.map(\.textFieldView.textField.stringValue) == ["1", "0", "0", "1", "10", "20"])
+            #expect(fields.map(\.textFieldView.textField.toolTip) == ["1", "0", "0", "1", "10", "20"], "a value cut short shows whole on hover")
             #expect(Set(fields.map(\.frame.minY)).count == 3, "three rows of two")
+            #expect(shownTitle(of: view) == "Transform")
+            #expect(fields.allSatisfy { $0.frame.minY > 0 }, "the fields sit under the short title")
             #expect(fields.allSatisfy { !$0.textFieldView.textField.isEditable })
         }
 
         @Test("a 3D transform lays its matrix out four by four, each element titled above")
         func transform3DViewLaysOutFourByFour() {
+            // The replicator's transform shares its section with eight other
+            // attributes: the short title says which one it is.
             let view = DashboardAttributeTransform3DView(frame: .zero)
-            render(view, attribute(.CALayer.Transform.transform, text: "translate(1, 2, 3)"))
+            render(view, attribute(.CALayer.CAReplicatorLayer.instanceTransform, text: "translate(1, 2, 3)"))
 
             let fields = shownFields(of: view)
             #expect(fields.map(\.title) == ["m11", "m12", "m13", "m14", "m21", "m22", "m23", "m24", "m31", "m32", "m33", "m34", "m41", "m42", "m43", "m44"])
@@ -125,6 +135,7 @@ extension HostAppTests {
             #expect(Set(fields.map(\.frame.minY)).count == 4)
             #expect(Set(fields.map(\.frame.minX)).count == 4)
             #expect(fields.allSatisfy { $0.viewStyle == .verticalTitleAbove })
+            #expect(shownTitle(of: view) == "InstanceTransform")
         }
 
         @Test("text that cannot be read back shows as the plain text value")
@@ -133,6 +144,7 @@ extension HostAppTests {
             render(view, attribute(.CALayer.Transform.transform, text: "perspective(500)"))
 
             #expect(shownFields(of: view).isEmpty)
+            #expect(shownTitle(of: view) == nil, "the text value carries the short title itself")
             let textView = try #require(view.subviews.compactMap { $0 as? DashboardAttributeTextView }.first { !$0.isHidden })
             #expect(textView.attribute?.value as? String == "perspective(500)")
             #expect(textView.frame.height == view.frame.height, "the view is as tall as the text value")
