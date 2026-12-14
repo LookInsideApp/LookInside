@@ -295,7 +295,18 @@ final class DashboardSectionView: BaseView {
         case .cgSize:
             return DashboardAttributeSizeView.self
         case .nsString:
-            return DashboardAttributeTextView.self
+            // The Server sends a transform as one line of text.
+            switch identifier ?? "" {
+            case InspectedAttribute.Identifier.UIView.Transform.transform:
+                return DashboardAttributeAffineTransformView.self
+            case InspectedAttribute.Identifier.UIView.Transform3D.transform3D,
+                 InspectedAttribute.Identifier.CALayer.Transform.transform,
+                 InspectedAttribute.Identifier.CALayer.SublayerTransform.sublayerTransform,
+                 InspectedAttribute.Identifier.CALayer.CAReplicatorLayer.instanceTransform:
+                return DashboardAttributeTransform3DView.self
+            default:
+                return DashboardAttributeTextView.self
+            }
         case .shadow:
             return DashboardAttributeShadowView.self
         case .json:
