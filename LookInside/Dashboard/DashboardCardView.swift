@@ -73,6 +73,8 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardSec
 
     private let backgroundEffectView = FloatingGlassBackgroundView(cornerRadius: DashboardCardView.cornerRadius)
     private var hoverTrackingArea: NSTrackingArea?
+    /// Whether the pointer is over the card, as its tracking area last said.
+    private var isPointerInside = false
     private let titleControl = DashboardCardTitleControl()
     private lazy var detailButton = NSButton(image: DashboardStyle.image("icon_more") ?? NSImage(), target: self, action: #selector(handleClickDetailButton))
     private var relationHelpButton: NSButton?
@@ -170,16 +172,21 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardSec
     }
 
     override func mouseEntered(with _: NSEvent) {
-        setHoverControlsVisible(true)
+        isPointerInside = true
+        updateHoverControls()
     }
 
     override func mouseExited(with _: NSEvent) {
-        setHoverControlsVisible(false)
+        isPointerInside = false
+        updateHoverControls()
     }
 
-    private func setHoverControlsVisible(_ isVisible: Bool) {
-        // The button closes the open drawer again.
-        let isVisible = isVisible || sectionDrawerController != nil
+    /// Shows the More Sections button while the pointer is over the card or
+    /// the card's drawer is open: the button closes the drawer again. The
+    /// pointer state is remembered because a drawer that closes under a
+    /// pointer that never left brings no new entered event.
+    private func updateHoverControls() {
+        let isVisible = isPointerInside || sectionDrawerController != nil
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             detailButton.animator().alphaValue = isVisible ? 1 : 0
@@ -530,6 +537,7 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardSec
         )
         controller.delegate = self
         sectionDrawerController = controller
+        updateHoverControls()
         setSectionManageButtonsVisible(true)
         renderSectionDrawer()
         controller.open(beside: window)
@@ -551,7 +559,7 @@ final class DashboardCardView: BaseView, UserActionManagerDelegate, DashboardSec
         guard controller === sectionDrawerController else { return }
         sectionDrawerController = nil
         setSectionManageButtonsVisible(false)
-        setHoverControlsVisible(false)
+        updateHoverControls()
     }
 
     /// Shows or hides the remove buttons on the card's sections.

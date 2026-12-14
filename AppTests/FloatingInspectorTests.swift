@@ -592,6 +592,93 @@ extension HostAppTests {
             withExtendedLifetime((dataSource, window)) {}
         }
 
+        // MARK: - More Sections button
+
+        /// A card of a group with several sections, so it offers the hidden
+        /// ones, filling a window placed off every screen: the drawer opens
+        /// beside that window, so off screen too. Read only: the card shows a
+        /// section only when the user's settings do.
+        private func cardOfferingHiddenSections() throws -> (card: DashboardCardView, moreButton: NSButton, window: NSWindow) {
+            let specialGroups: Set<AttributesGroup.Identifier> = [.class, .relation, .userCustom]
+            let groupIdentifier = try #require(DashboardBlueprint.groupIdentifiers.first { group in
+                !specialGroups.contains(group) && (DashboardBlueprint.sectionIdentifiers(in: group)?.count ?? 0) >= 2
+            })
+            let group = AttributesGroup()
+            group.identifier = groupIdentifier
+            group.attrSections = (DashboardBlueprint.sectionIdentifiers(in: groupIdentifier) ?? []).map { sectionIdentifier in
+                let attribute = InspectedAttribute()
+                attribute.identifier = DashboardBlueprint.attributeIdentifiers(in: sectionIdentifier)?.first
+                attribute.attrType = .double
+                attribute.value = NSNumber(value: 1)
+                let section = AttributesSection()
+                section.identifier = sectionIdentifier
+                section.attributes = [attribute]
+                return section
+            }
+            let window = NSWindow(contentRect: CGRect(x: -30000, y: -30000, width: 400, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+            let card = DashboardCardView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+            window.contentView = card
+            card.attrGroup = group
+            card.render()
+            card.layoutSubtreeIfNeeded()
+            let moreButtonDescription = NSLocalizedString("More Sections", comment: "Floating inspector: offers the card's hidden sections")
+            let moreButton = try #require(buttons(in: card).first { $0.image?.accessibilityDescription == moreButtonDescription && !$0.isHidden })
+            return (card, moreButton, window)
+        }
+
+        /// What the card's tracking area sends when the pointer crosses its
+        /// edge.
+        private func pointerCrossing(_ type: NSEvent.EventType, into window: NSWindow) throws -> NSEvent {
+            try #require(NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        }
+
+        /// Opens the card's drawer with its More Sections button and waits
+        /// for the drawer to slide out.
+        private func openDrawer(of card: DashboardCardView, with moreButton: NSButton) async throws {
+            moreButton.performClick(nil)
+            try #require(card.subviews.contains { ($0 as? DashboardSectionView)?.manageState == .canRemove }, "an open drawer puts remove buttons on the card")
+            try await Task.sleep(for: .milliseconds(400))
+        }
+
+        /// Waits for the card's drawer to have closed, then for the button's
+        /// fade.
+        private func waitForDrawerToClose(of card: DashboardCardView) async throws {
+            try #require(await waitUntil { !card.subviews.contains { ($0 as? DashboardSectionView)?.manageState == .canRemove } })
+            try await Task.sleep(for: .milliseconds(300))
+        }
+
+        @Test("closing the drawer with the More Sections button keeps the button while the pointer is still on the card")
+        func moreButtonStaysAfterItsDrawerClosesUnderThePointer() async throws {
+            let (card, moreButton, window) = try cardOfferingHiddenSections()
+            try card.mouseEntered(with: pointerCrossing(.mouseEntered, into: window))
+            try #require(await waitUntil { moreButton.alphaValue == 1 }, "the button fades in under the pointer")
+
+            try await openDrawer(of: card, with: moreButton)
+            moreButton.performClick(nil)
+            try await waitForDrawerToClose(of: card)
+
+            #expect(moreButton.alphaValue == 1, "an invisible button would still open the drawer where it sits")
+            withExtendedLifetime(window) {}
+        }
+
+        @Test("the More Sections button goes with its drawer once the pointer has left the card")
+        func moreButtonGoesWithItsDrawerOnceThePointerHasLeft() async throws {
+            let (card, moreButton, window) = try cardOfferingHiddenSections()
+            try card.mouseEntered(with: pointerCrossing(.mouseEntered, into: window))
+            try await openDrawer(of: card, with: moreButton)
+
+            try card.mouseExited(with: pointerCrossing(.mouseExited, into: window))
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(moreButton.alphaValue == 1, "the button closes the open drawer again")
+
+            // A click on the preview closes the drawer.
+            UserActionManager.sharedInstance().send(.previewOperation)
+            try await waitForDrawerToClose(of: card)
+
+            #expect(moreButton.alphaValue == 0)
+            withExtendedLifetime(window) {}
+        }
+
         // MARK: - Scrolling
 
         /// A scroll view that counts the scroll events reaching it instead of
