@@ -150,6 +150,21 @@ extension HostAppTests {
             #expect(textView.frame.height == view.frame.height, "the view is as tall as the text value")
         }
 
+        @Test("a view that fell back to the text value shows the fields again for a readable transform")
+        func reusedViewLeavesTheTextValueForReadableText() throws {
+            // A section reuses its value views by class from one node to the next.
+            let view = DashboardAttributeTransform3DView(frame: .zero)
+            render(view, attribute(.CALayer.Transform.transform, text: "perspective(500)"))
+            try #require(shownFields(of: view).isEmpty)
+
+            render(view, attribute(.CALayer.Transform.transform, text: "identity"))
+
+            #expect(shownFields(of: view).map(\.textFieldView.textField.stringValue) == Self.identityMatrix)
+            #expect(shownTitle(of: view) == "Transform")
+            #expect(!view.subviews.contains { $0 is DashboardAttributeTextView && !$0.isHidden })
+            #expect(view.frame.height == view.sizeThatFits(NSSize(width: 232, height: CGFloat.greatestFiniteMagnitude)).height)
+        }
+
         @Test(
             "a transform's fields stay within the narrowest card, wide enough for a signed fraction",
             arguments: [false, true]
